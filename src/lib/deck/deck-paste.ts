@@ -4,6 +4,8 @@
      magyar;angol;      (záró pontosvessző megengedett)
      magyar<TAB>angol   (tabbal elválasztva)
      magyar|angol       (függőleges vonallal)
+     magyar - angol     (kötőjellel vagy nagykötőjellel, szóközzel vagy anélkül)
+     magyar – angol
    Elválasztó hiányában az egysoros szöveg sima érték, többsoros
    elválasztó nélküli szöveg soronként kifejezés (üres definícióval). */
 
@@ -12,7 +14,10 @@ export interface ParsedPair {
 	back: string;
 }
 
-/** Egy sor kettévágása az első elválasztónál (; TAB |). */
+/** Egy sor kettévágása az első elválasztónál (; TAB | - –).
+ *  Előbb az egyértelmű elválasztókat (; TAB |) keresi, utána a szóközökkel
+ *  határolt kötőjelet/nagykötőjelet (hogy a kötőjeles szavak ne törjenek ketté),
+ *  végül az önálló kötőjelet vagy nagykötőjelet. */
 export function splitPairLine(line: string): ParsedPair | null {
 	const clean = line.replace(/\r/g, '').trim();
 	if (!clean) return null;
@@ -20,12 +25,27 @@ export function splitPairLine(line: string): ParsedPair | null {
 	const idxPipe = clean.indexOf('|');
 	const idxSemi = clean.indexOf(';');
 	let idx = -1;
+	let sepLen = 1;
 	for (const i of [idxTab, idxPipe, idxSemi]) {
 		if (i >= 0 && (idx < 0 || i < idx)) idx = i;
 	}
+	if (idx < 0) {
+		const spacedDash = /\s+[-–]\s+/.exec(clean);
+		if (spacedDash && spacedDash.index > 0) {
+			idx = spacedDash.index;
+			sepLen = spacedDash[0].length;
+		}
+	}
+	if (idx < 0) {
+		const idxEnDash = clean.indexOf('–', 1);
+		const idxHyphen = clean.indexOf('-', 1);
+		for (const i of [idxEnDash, idxHyphen]) {
+			if (i > 0 && (idx < 0 || i < idx)) idx = i;
+		}
+	}
 	if (idx < 0) return { front: clean, back: '' };
 	const front = clean.slice(0, idx).trim();
-	let back = clean.slice(idx + 1).trim();
+	let back = clean.slice(idx + sepLen).trim();
 	// Záró elválasztók ("magyar;angol;") levágása.
 	back = back.replace(/[;\t|]+$/, '').trim();
 	if (!front && !back) return null;
@@ -50,5 +70,6 @@ export function isMultiPaste(text: string): boolean {
 	const raw = (text ?? '').replace(/\r\n?/g, '\n');
 	if (!raw.trim()) return false;
 	if (raw.includes('\n')) return parsePastedPairs(raw).length > 0;
-	return splitPairLine(raw) !== null && /[;\t|]/.test(raw);
+	const pair = splitPairLine(raw);
+	return pair !== null && pair.back.length > 0;
 }

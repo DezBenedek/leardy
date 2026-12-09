@@ -31,6 +31,8 @@ export interface AppSettings {
 	compactList: boolean;
 	/** Minden bekezdés kinyitása a lecke megnyitásakor. */
 	openAllLessonSections: boolean;
+	/** Leckeolvasó szövegmérete (0.85-1.5, 1 a normál). */
+	readerFontScale: number;
 	/** A szerkesztő tartalommezői teljes magasságban indulnak. */
 	expandEditorTextareas: boolean;
 	/** Szógyakorlás szakasz a főoldalon. */
@@ -55,6 +57,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
 	reduceMotion: false,
 	compactList: false,
 	openAllLessonSections: false,
+	readerFontScale: 1,
 	expandEditorTextareas: false,
 	homeWords: true,
 	hiddenWordSubjects: []
@@ -82,6 +85,12 @@ function clampMuted(v: unknown): string[] {
 
 function clampFontFamily(v: unknown): FontFamilyChoice {
 	return v === 'modern' || v === 'book' || v === 'excalifont' ? v : 'system';
+}
+
+function clampReaderFontScale(v: unknown): number {
+	const n = typeof v === 'number' && Number.isFinite(v) ? v : NaN;
+	if (Number.isNaN(n)) return DEFAULT_SETTINGS.readerFontScale;
+	return Math.min(1.5, Math.max(0.85, n));
 }
 
 function clampIdList(v: unknown): string[] {
@@ -112,6 +121,7 @@ export function loadSettings(): AppSettings {
 			reduceMotion: parsed.reduceMotion ?? DEFAULT_SETTINGS.reduceMotion,
 			compactList: parsed.compactList ?? DEFAULT_SETTINGS.compactList,
 			openAllLessonSections: parsed.openAllLessonSections === true,
+			readerFontScale: clampReaderFontScale(parsed.readerFontScale),
 			expandEditorTextareas: parsed.expandEditorTextareas === true,
 			homeWords: parsed.homeWords ?? DEFAULT_SETTINGS.homeWords,
 			hiddenWordSubjects: clampIdList(parsed.hiddenWordSubjects)

@@ -5,11 +5,11 @@ import type { AppSettings } from '$lib/state/settings';
    - data-lefontfam: system | modern | book | excalifont (betűtípus)
    - .reduce-motion: animációk kikapcsolása (az OS prefers-reduced-motion mellé)
    - .compact: sűrűbb listák, kisebb térközök
-   Az alapszöveg mérete fix (lásd app.css), nincs hozzá beállítás.
+   - --reader-scale: a leckeolvasó szövegmérete (a Beállításokban állítható)
    A Beállítások oldal és a layout is hívja, az app.html pedig már az első
    paint előtt beállítja ugyanezt a villanás ellen. */
 
-type DisplayPick = Pick<AppSettings, 'fontFamily' | 'reduceMotion' | 'compactList'>;
+type DisplayPick = Pick<AppSettings, 'fontFamily' | 'reduceMotion' | 'compactList' | 'readerFontScale'>;
 
 export function applyDisplaySettings(s: DisplayPick): void {
 	if (!browser) return;
@@ -18,6 +18,7 @@ export function applyDisplaySettings(s: DisplayPick): void {
 		el.dataset.lefontfam = s.fontFamily;
 		el.classList.toggle('reduce-motion', s.reduceMotion);
 		el.classList.toggle('compact', s.compactList);
+		el.style.setProperty('--reader-scale', String(s.readerFontScale));
 	} catch {
 		// nem kritikus
 	}

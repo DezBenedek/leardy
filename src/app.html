@@ -44,6 +44,8 @@
 					document.documentElement.dataset.lefontfam = fam;
 					if (s && s.reduceMotion) document.documentElement.classList.add('reduce-motion');
 					if (s && s.compactList) document.documentElement.classList.add('compact');
+					var scale = s && typeof s.readerFontScale === 'number' && isFinite(s.readerFontScale) ? Math.min(1.5, Math.max(0.85, s.readerFontScale)) : 1;
+					document.documentElement.style.setProperty('--reader-scale', String(scale));
 				} else {
 					document.documentElement.dataset.lefontfam = 'system';
 				}

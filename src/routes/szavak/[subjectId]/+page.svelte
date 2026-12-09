@@ -3,7 +3,7 @@
 	import { beforeNavigate } from '$app/navigation';
 	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
-	import { ArrowLeft, ArrowLeftRight, ChevronRight } from '@lucide/svelte';
+	import { ArrowLeft, ArrowLeftRight, ChevronRight, Info } from '@lucide/svelte';
 	import WordPractice from '$lib/components/WordPractice.svelte';
 	import Drawer from '$lib/components/Drawer.svelte';
 	import type { Package } from '$lib/curriculum/curriculum';
@@ -123,6 +123,14 @@
 			{total} szó · {packages.length} csomag{#if dueCount > 0} · {dueCount} esedékes{/if}
 		</p>
 	</div>
+	<IconButton
+		ariaLabel="Ebből gyakorolsz: csomagok listája"
+		title="Ebből gyakorolsz"
+		size={44}
+		onclick={() => (packsOpen = true)}
+	>
+		<Info size={20} />
+	</IconButton>
 	<IconButton
 		ariaLabel="Kifejezés és definíció cseréje"
 		title="Kifejezés és definíció cseréje"

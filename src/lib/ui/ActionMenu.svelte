@@ -45,6 +45,7 @@
 	let left = $state(0);
 	let upward = $state(false);
 	const id = $props.id();
+	let singleDirect = $derived(actions.length === 1 && !triggerLabel && !TriggerIcon ? actions[0] : null);
 	let expandable = $derived(actions.filter((action) => action.promote));
 	let collapseAt = $derived(actions.some((action) => !action.promote) ? '' :
 		actions.some((action) => action.promote === 'large') ? 'large' :
@@ -152,41 +153,56 @@
 {/snippet}
 
 <div bind:this={root} onpointerdown={keepFocus} role="presentation" class={['actions', { compact, 'icons-only': menuIconsOnly }]} data-open={open}>
-	{#each expandable as action (action.id)}
-		<div class="promoted" data-size={action.promote}>
-			{#if action.iconOnly}
-				<IconButton ariaLabel={action.label} size={44} tone={action.tone} disabled={disabled || action.disabled} onclick={() => run(action)}>
-					<action.icon size={20} aria-hidden="true" />
-				</IconButton>
-			{:else}
-				{@render actionButton(action)}
-			{/if}
-		</div>
-	{/each}
-	<div class="menu" data-collapse={collapseAt}>
-		<button type="button" class="action-button toggle text-ink-600 dark:text-stone-300" aria-label={label}
-			aria-expanded={open} aria-controls={id} {disabled} onclick={toggle}>
-			{#if triggerLabel}
-				{#if TriggerIcon}<TriggerIcon size={18} aria-hidden="true" />{/if}
-				<span>{triggerLabel}</span>
-			{:else if compact}
-				{#if TriggerIcon}<TriggerIcon size={20} aria-hidden="true" />{:else}<Ellipsis size={20} aria-hidden="true" />{/if}
-			{:else}
-				<span class="hamburger" aria-hidden="true"><span></span><span></span><span></span></span>
-				<span>Műveletek</span>
-			{/if}
+	{#if singleDirect}
+		<button
+			type="button"
+			aria-label={singleDirect.label}
+			title={singleDirect.label}
+			disabled={disabled || singleDirect.disabled}
+			aria-pressed={singleDirect.active}
+			onclick={() => run(singleDirect)}
+			class={['action-button', compact && 'toggle', singleDirect.tone === 'danger' ? 'text-red-600 dark:text-red-400' : 'text-ink-600 dark:text-stone-300']}
+		>
+			<singleDirect.icon size={20} aria-hidden="true" />
+			{#if !compact}<span>{singleDirect.label}</span>{/if}
 		</button>
-		<div {@attach floatMenu} onpointerdown={keepFocus} role="presentation" class={['dropdown-shell', { floating, dense, 'icons-only': menuIconsOnly, 'icon-grid': menuIconsOnly && menuColumns > 0 }]} data-open={open} style:--menu-cols={menuColumns}
-			data-upward={upward} style:top={floating ? `${top}px` : undefined} style:left={floating ? `${left}px` : undefined}>
-			<div {id} class="dropdown" inert={!open} aria-hidden={!open}>
-				{#each actions as action, index (action.id)}
-					<div class="dropdown-action" data-size={action.promote} style:--order={upward ? actions.length - index - 1 : index}>
-						{@render actionButton(action, menuIconsOnly)}
-					</div>
-				{/each}
+	{:else}
+		{#each expandable as action (action.id)}
+			<div class="promoted" data-size={action.promote}>
+				{#if action.iconOnly}
+					<IconButton ariaLabel={action.label} size={44} tone={action.tone} disabled={disabled || action.disabled} onclick={() => run(action)}>
+						<action.icon size={20} aria-hidden="true" />
+					</IconButton>
+				{:else}
+					{@render actionButton(action)}
+				{/if}
+			</div>
+		{/each}
+		<div class="menu" data-collapse={collapseAt}>
+			<button type="button" class="action-button toggle text-ink-600 dark:text-stone-300" aria-label={label}
+				aria-expanded={open} aria-controls={id} {disabled} onclick={toggle}>
+				{#if triggerLabel}
+					{#if TriggerIcon}<TriggerIcon size={18} aria-hidden="true" />{/if}
+					<span>{triggerLabel}</span>
+				{:else if compact}
+					{#if TriggerIcon}<TriggerIcon size={20} aria-hidden="true" />{:else}<Ellipsis size={20} aria-hidden="true" />{/if}
+				{:else}
+					<span class="hamburger" aria-hidden="true"><span></span><span></span><span></span></span>
+					<span>Műveletek</span>
+				{/if}
+			</button>
+			<div {@attach floatMenu} onpointerdown={keepFocus} role="presentation" class={['dropdown-shell', { floating, dense, 'icons-only': menuIconsOnly, 'icon-grid': menuIconsOnly && menuColumns > 0 }]} data-open={open} style:--menu-cols={menuColumns}
+				data-upward={upward} style:top={floating ? `${top}px` : undefined} style:left={floating ? `${left}px` : undefined}>
+				<div {id} class="dropdown" inert={!open} aria-hidden={!open}>
+					{#each actions as action, index (action.id)}
+						<div class="dropdown-action" data-size={action.promote} style:--order={upward ? actions.length - index - 1 : index}>
+							{@render actionButton(action, menuIconsOnly)}
+						</div>
+					{/each}
+				</div>
 			</div>
 		</div>
-	</div>
+	{/if}
 </div>
 
 <style>

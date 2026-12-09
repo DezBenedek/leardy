@@ -9,12 +9,8 @@
 		onClose: () => void;
 		dTitle: string;
 		dSubjectTitle: string;
-		dLevelLabel: string;
-		dLevelTitle: string;
-		dSubject: string;
 		dBusy: boolean;
 		onPickSubject: () => void;
-		onPickLevel: () => void;
 		onSave: () => void;
 	}
 
@@ -23,12 +19,8 @@
 		onClose,
 		dTitle = $bindable(),
 		dSubjectTitle,
-		dLevelLabel,
-		dLevelTitle,
-		dSubject,
 		dBusy,
 		onPickSubject,
-		onPickLevel,
 		onSave
 	}: Props = $props();
 </script>
@@ -50,15 +42,6 @@
 				<span class="block text-[11px] font-extrabold tracking-wider text-stone-400 uppercase dark:text-stone-500">Tantárgy</span>
 				<span class="block truncate text-[14px] font-extrabold text-ink-900 dark:text-white">
 					{dSubjectTitle || 'Válassz…'}
-				</span>
-			</span>
-			<ChevronDown size={16} class="shrink-0 text-stone-300 dark:text-stone-600" aria-hidden="true" />
-		</button>
-		<button type="button" onclick={onPickLevel} disabled={!dSubject} class={pickRowBtn}>
-			<span class="min-w-0 flex-1">
-				<span class="block text-[11px] font-extrabold tracking-wider text-stone-400 uppercase dark:text-stone-500">{dLevelLabel}</span>
-				<span class="block truncate text-[14px] font-extrabold text-ink-900 dark:text-white">
-					{dLevelTitle || 'Válassz…'}
 				</span>
 			</span>
 			<ChevronDown size={16} class="shrink-0 text-stone-300 dark:text-stone-600" aria-hidden="true" />

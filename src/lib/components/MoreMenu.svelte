@@ -76,16 +76,15 @@
 		></button>
 		<div
 			class={[
-				'pointer-events-none absolute inset-x-0 bottom-0 flex flex-col items-end gap-2 px-4 transition-all duration-200',
-				shown ? 'translate-y-0 opacity-100' : 'translate-y-3 opacity-0'
+				'pointer-events-none absolute inset-x-0 bottom-0 flex flex-col items-end gap-2 px-4 transition-all duration-200 ease-out',
+				shown ? 'translate-y-0 opacity-100' : 'translate-y-2 opacity-0'
 			]}
 			style="padding-bottom: calc(var(--app-safe-area-bottom) + 84px)"
 		>
-			{#each ordered as item, i (item.href)}
+			{#each ordered as item (item.href)}
 				{@const Icon = icons[item.href] ?? House}
 				<div
 					class={['more-card', shown ? 'more-in' : 'more-out']}
-					style:animation-delay={shown ? `${i * 65}ms` : '0ms'}
 				>
 					<a
 						href={item.href}
@@ -109,25 +108,26 @@
 {/if}
 
 <style>
+	/* shadcn-jellegű belépés: gyors felhalványulás enyhe emelkedéssel,
+	   pattogás és lépcsőzés nélkül. */
 	.more-card {
 		opacity: 0;
-		transform: translateY(34px) scale(0.9);
-		transform-origin: bottom right;
+		transform: translateY(10px);
 	}
 	.more-in {
-		animation: more-rise 480ms cubic-bezier(0.34, 1.45, 0.64, 1) forwards;
+		animation: more-rise 200ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
 	}
 	.more-out {
 		opacity: 0;
-		transform: translateY(12px) scale(0.97);
-		transition: opacity 150ms ease, transform 150ms ease;
+		transform: translateY(6px);
+		transition: opacity 150ms ease-in, transform 150ms ease-in;
 	}
 	@keyframes more-rise {
-		0% { opacity: 0; transform: translateY(34px) scale(0.9); }
-		55% { opacity: 1; transform: translateY(-4px) scale(1.02); }
-		100% { opacity: 1; transform: translateY(0) scale(1); }
+		from { opacity: 0; transform: translateY(10px); }
+		to { opacity: 1; transform: translateY(0); }
 	}
 	@media (prefers-reduced-motion: reduce) {
 		.more-in { animation: none; opacity: 1; transform: none; }
 	}
+	:global(.reduce-motion) .more-in { animation: none; opacity: 1; transform: none; }
 </style>

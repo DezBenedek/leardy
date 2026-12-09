@@ -57,11 +57,22 @@ export async function queueProgress(lessonId: string, quizVersion: string, score
 	const user = offlineIdentity();
 	if (!user) { toast.info('Gyakorlás befejezve', 'Az eredmény mentéséhez jelentkezz be internetkapcsolattal.'); return; }
 	try {
-		await store({ eventId: crypto.randomUUID(), userId: user.id, lessonId, quizVersion, score, total, occurredAt: Date.now() });
+		const eventId = crypto.randomUUID();
+		await store({ eventId, userId: user.id, lessonId, quizVersion, score, total, occurredAt: Date.now() });
 		await refreshStatus();
-		toast.info('Eredmény rögzítve', 'Internetkapcsolattal automatikusan mentjük a fiókodba.');
+		if (!navigator.onLine) {
+			toast.info('Eredmény rögzítve', 'Internetkapcsolattal automatikusan mentjük a fiókodba.');
+			return;
+		}
 		if (running) queuedDuringSync = true;
-		void syncProgress();
+		await syncProgress();
+		if (running) await running;
+		const remaining = (await pendingProgress()).find((e) => e.eventId === eventId);
+		if (!remaining) {
+			toast.success('Eredmény mentve');
+		} else if (!remaining.status) {
+			toast.info('Eredmény rögzítve', 'Internetkapcsolattal automatikusan mentjük a fiókodba.');
+		}
 	} catch { toast.error('Az eredmény nem menthető', 'A böngésző helyi tárhelye nem elérhető.'); }
 }
 export function syncProgress(): Promise<void> {

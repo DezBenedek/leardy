@@ -37,6 +37,14 @@
 	let learningPage = $derived(isLearningPath(page.url.pathname));
 	/** Élő dolgozat közben (tábla és diák) nincs alkalmazásmenü. */
 	let liveRoom = $derived(page.url.pathname.startsWith('/elo/'));
+	/** Leckeolvasó: immerzív lapozó, saját fix sávval, alul menü nélkül. */
+	let lessonReader = $derived(/^\/tanulas\/lecke\//.test(page.url.pathname));
+	/** Kártya- és szógyakorlás: a gyakorlóképernyőkön sincs alul menü. */
+	let cardPractice = $derived(
+		/^\/szavak\//.test(page.url.pathname) ||
+			(/^\/kartyak\/[^/]+\/?$/.test(page.url.pathname) && !/^\/kartyak\/felfedezes\/?$/.test(page.url.pathname))
+	);
+	let immersive = $derived(liveRoom || lessonReader || cardPractice);
 	let offlineLearning = $derived(!connected || data.offline);
 	function reconnect() {
 		connected = true;
@@ -257,7 +265,11 @@
 			{#key page.url.pathname}
 				<main
 					in:fade={fadeParams()}
-					class={['mx-auto w-full max-w-3xl px-4 pt-5 sm:px-6 lg:px-8 lg:pt-8', liveRoom ? 'pb-12' : 'pb-36 lg:pb-12']}
+					class={[
+						'mx-auto w-full max-w-3xl px-4 sm:px-6 lg:px-8',
+						lessonReader ? 'pt-0' : 'pt-5 lg:pt-8',
+						immersive ? 'pb-12' : 'pb-36 lg:pb-12'
+					]}
 				>
 						{@render progressNotices()}
 					{@render children()}
@@ -268,7 +280,7 @@
 	</div>
 
 	<AuthDrawer />
-	{#if !liveRoom}<BottomNav />{/if}
+	{#if !immersive}<BottomNav />{/if}
 	<WhatsNew open={whatsNewOpen} onClose={() => (whatsNewOpen = false)} />
 {/if}
 <Tutorial {tutorial} />

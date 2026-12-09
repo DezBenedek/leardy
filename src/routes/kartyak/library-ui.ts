@@ -37,6 +37,4 @@ export const libSortOptions: LibSortOption[] = [
 export const cardInput =
 	'min-w-0 flex-1 rounded-xl border border-stone-300 bg-white px-3 py-2.5 text-sm text-ink-900 outline-none transition placeholder:text-stone-400 focus:border-brand-500 focus:ring-2 focus:ring-brand-100 motion-reduce:transition-none dark:border-white/15 dark:bg-white/5 dark:text-white dark:placeholder:text-stone-500';
 
-/** Az új csomag űrlapján a tananyag-címke a választott tantárgytól függ. */
-export const dLevelLabel = 'Tananyag';
 export const filterLevelLabel = 'Tananyag';

@@ -9,7 +9,7 @@
 	} from '@lucide/svelte';
 	import type { LevelNode, Package, Subject } from '$lib/curriculum/curriculum';
 	import { loadDeckOpened, normHu } from '$lib/deck/deck-history';
-	import { Query, getOrFetch } from '$lib/state/query.svelte';
+	import { Query } from '$lib/state/query.svelte';
 	import { loadScope, saveScope } from '$lib/platform/scope';
 	import { toast } from '$lib/state/toast.svelte';
 	import IconButton from '$lib/ui/IconButton.svelte';
@@ -22,7 +22,7 @@
 	import LibraryList from './LibraryList.svelte';
 	import { fetchLevelsRaw, fetchLibraryRaw, fetchSubjectsRaw } from './library-api';
 	import { describe, LIB_SORT_KEY, loadLibSort, markFromLibrary, pkgHaystack } from './library-format';
-	import { dLevelLabel, filterLevelLabel, libSortOptions } from './library-ui';
+	import { filterLevelLabel, libSortOptions } from './library-ui';
 
 	const tutorial = getTutorial();
 	/* Könyvtár: csak a saját kártyacsomagok. A kvízek nem részei a Kártyák
@@ -152,61 +152,26 @@
 
 	// Nézet + új csomag
 	let deckOpen = $state(false);
-	let picker = $state<'subject' | 'level' | null>(null);
+	let picker = $state<'subject' | null>(null);
 	let dTitle = $state('');
 	let dSubject = $state('');
-	let dLevel = $state('');
-	let dLevels = $state<LevelNode[]>([]);
 	let dBusy = $state(false);
-	let lastDeckSubject = $state('');
 	/** Automatikus típus a választott tantárgy alapján: nyelvnél Szókártya, máshol Tanulókártya. */
 
 	let dSubjectTitle = $derived(subjects.find((s) => s.id === dSubject)?.title ?? '');
-	let dLevelTitle = $derived(dLevels.find((l) => l.id === dLevel)?.title ?? '');
-	let dLevelLabelLow = $derived(dLevelLabel.toLowerCase());
-
-	async function fetchDeckLevels(id: string) {
-		if (!id) {
-			dLevels = [];
-			return;
-		}
-		try {
-			dLevels = await getOrFetch(`levels:${id}`, (cached) => fetchLevelsRaw(id, cached), 5 * 60_000, 0, true);
-		} catch {
-			dLevels = [];
-		}
-	}
 
 	function openDeckSheet() {
 		dTitle = '';
 		dSubject = subjectId;
-		lastDeckSubject = subjectId;
-		dLevel = '';
 		dBusy = false;
 		picker = null;
-		void fetchDeckLevels(subjectId);
 		deckOpen = true;
 	}
 
 	function onDSubject(v: string) {
 		dSubject = v;
-		dLevel = '';
 		picker = null;
 	}
-
-	function onDLevel(v: string) {
-		dLevel = v;
-		picker = null;
-	}
-
-	$effect(() => {
-		if (!deckOpen) return;
-		if (dSubject !== lastDeckSubject) {
-			lastDeckSubject = dSubject;
-			dLevel = '';
-			void fetchDeckLevels(dSubject);
-		}
-	});
 
 	async function saveDeck() {
 		if (!dTitle.trim()) {
@@ -222,8 +187,7 @@
 				body: JSON.stringify({
 					title: dTitle.trim(),
 					kind: 'cards',
-					subjectId: dSubject || undefined,
-					levelId: dLevel || undefined
+					subjectId: dSubject || undefined
 				})
 			});
 			const j = await res.json().catch(() => ({}));
@@ -407,12 +371,8 @@
 	onClose={() => (deckOpen = false)}
 	bind:dTitle
 	{dSubjectTitle}
-	{dLevelLabel}
-	{dLevelTitle}
-	{dSubject}
 	{dBusy}
 	onPickSubject={() => (picker = 'subject')}
-	onPickLevel={() => (picker = 'level')}
 	onSave={saveDeck}
 />
 
@@ -420,11 +380,6 @@
 	{picker}
 	onClose={() => (picker = null)}
 	{dSubject}
-	{dLevel}
 	{subjects}
-	{dLevels}
-	{dLevelLabel}
-	{dLevelLabelLow}
 	onSubject={onDSubject}
-	onLevel={onDLevel}
 />
