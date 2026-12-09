@@ -8,7 +8,7 @@
 	import { contentFetch } from '$lib/content/content-client';
 	import { queueProgress } from '$lib/state/progress-outbox.svelte';
 	import ScrollableText from '$lib/ui/ScrollableText.svelte';
-	import { ArrowLeft, ArrowRight, Check, ChevronRight, Dices, Layers } from '@lucide/svelte';
+	import { ArrowLeft, Check, ChevronRight, Dices, Layers } from '@lucide/svelte';
 	import QuizModal from '$lib/components/QuizModal.svelte';
 	import QuizRunner from '$lib/components/QuizRunner.svelte';
 	import type { LessonPage, Package, QuizQuestion } from '$lib/curriculum/curriculum';
@@ -16,136 +16,25 @@
 	import IconButton from '$lib/ui/IconButton.svelte';
 	import { lessonSections } from '$lib/curriculum/lesson-content';
 	import LessonContent from './lesson/LessonContent.svelte';
+	import InlineSectionQuiz from './lesson/InlineSectionQuiz.svelte';
 
 	const tutorial = getTutorial();
-	let { lessonPage, quizVersion, offline = false, onBusyChange, onBack }: { lessonPage: LessonPage; quizVersion: string; offline?: boolean; onBusyChange?: (busy: boolean) => void; onBack?: () => void } = $props();
+	let {
+		lessonPage,
+		quizVersion,
+		offline = false,
+		onBusyChange,
+		onBack
+	}: {
+		lessonPage: LessonPage;
+		quizVersion: string;
+		offline?: boolean;
+		onBusyChange?: (busy: boolean) => void;
+		onBack?: () => void;
+	} = $props();
 
 	let sections = $derived(lessonSections(lessonPage.lesson));
-	let total = $derived(sections.length);
 	let allQuestions = $derived(lessonPage.quizzes.flatMap((q) => q.questions));
-
-	/* Lapozó állapot: -1 a borító, egyébként az aktuális bekezdés indexe. */
-	let step = $state(-1);
-	let initedFor = '';
-	const atCover = $derived(step < 0);
-	const current = $derived(step >= 0 && step < total ? sections[step] : null);
-
-	function stepStorageKey(id: string) {
-		return `leardy-lesson-step:${id}`;
-	}
-
-	function readSavedStep(id: string): number {
-		if (!browser) return -1;
-		try {
-			const raw = localStorage.getItem(stepStorageKey(id));
-			if (raw === null) return -1;
-			const parsed = Number.parseInt(raw, 10);
-			return Number.isInteger(parsed) && parsed >= 0 && parsed < total ? parsed : -1;
-		} catch {
-			return -1;
-		}
-	}
-
-	$effect(() => {
-		const id = lessonPage.lesson.id;
-		const key = `${id}#${sections.map((s) => s.slug).join('|')}`;
-		if (initedFor === key) return;
-		initedFor = key;
-		let hash = '';
-		try { hash = decodeURIComponent(page.url.hash.slice(1) || (offline ? page.url.searchParams.get('section') ?? '' : '')); } catch { /* Hibás horgony. */ }
-		const fromHash = hash ? sections.findIndex((section) => section.slug === hash) : -1;
-		step = fromHash >= 0 ? fromHash : readSavedStep(id);
-	});
-
-	/* A pozíció megmarad újranyitáskor is. */
-	$effect(() => {
-		const id = lessonPage.lesson.id;
-		const value = step;
-		const ready = initedFor !== '';
-		if (!browser || !ready) return;
-		try {
-			if (value < 0) localStorage.removeItem(stepStorageKey(id));
-			else localStorage.setItem(stepStorageKey(id), String(value));
-		} catch { /* Nem kritikus. */ }
-	});
-
-	/* Lapozáskor az oldal tetejére ugrunk, a horgony követi a bekezdést. */
-	let announcedStep: number | undefined = undefined;
-	$effect(() => {
-		const value = step;
-		if (!browser) return;
-		if (announcedStep !== undefined && announcedStep !== value) {
-			window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
-			try {
-				const url = new URL(window.location.href);
-				url.hash = value < 0 ? '' : encodeURIComponent(sections[value]?.slug ?? '');
-				history.replaceState(history.state, '', url);
-			} catch { /* Nem kritikus. */ }
-		}
-		announcedStep = value;
-	});
-
-	function goStep(next: number) {
-		if (total === 0) {
-			step = -1;
-			return;
-		}
-		step = Math.min(Math.max(next, -1), total - 1);
-	}
-
-	function goPrev() {
-		goStep(step <= 0 ? -1 : step - 1);
-	}
-
-	function goNext() {
-		if (step < 0) goStep(0);
-		else if (step + 1 < total) goStep(step + 1);
-		else exitLesson();
-	}
-
-	function goCover() {
-		goStep(-1);
-	}
-
-	/* PC-n nyilakkal is lehet lapozni: jobbra előre, balra vissza. */
-	$effect(() => {
-		if (!browser) return;
-		const covered = atCover;
-		const quizzing = quizModal !== null;
-		if (quizzing) return;
-		const onKey = (e: KeyboardEvent) => {
-			if (e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
-			const t = e.target as HTMLElement | null;
-			if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return;
-			if (e.key === 'ArrowRight') {
-				e.preventDefault();
-				goNext();
-			} else if (e.key === 'ArrowLeft' && !covered) {
-				e.preventDefault();
-				goPrev();
-			}
-		};
-		window.addEventListener('keydown', onKey);
-		return () => window.removeEventListener('keydown', onKey);
-	});
-
-	/** Nagy modalban megnyitott kvíz. */
-	let quizModal = $state<{ title: string; questions: QuizQuestion[]; version: string } | null>(null);
-	$effect(() => { onBusyChange?.(quizModal !== null); });
-	function openQuiz(title: string, questions: QuizQuestion[]) { quizModal = { title, questions, version: quizVersion }; }
-
-	/* Utoljára megnyitott lecke naplózása a Tanulás oldal Folytatás gombjához. */
-	$effect(() => {
-		const id = lessonPage.lesson.id;
-		const title = lessonPage.lesson.title;
-		if (id) markLessonOpened(id, title);
-	});
-
-	function sectionQuizCount(slug: string): number {
-		return lessonPage.quizzes
-			.flatMap((q) => q.questions.map((question) => ({ question, quiz: q })))
-			.filter(({ question, quiz }) => (question.sectionSlug || quiz.section_slug) === slug).length;
-	}
 
 	function sectionQuestions(slug: string): QuizQuestion[] {
 		return lessonPage.quizzes
@@ -154,12 +43,79 @@
 			.map(({ question }) => question);
 	}
 
-	let currentCount = $derived(current ? sectionQuizCount(current.slug) : 0);
+	/** Olyan kérdések, amelyek nem kötődnek egyetlen meglévő bekezdéshez sem. */
+	let unassignedQuestions = $derived.by(() => {
+		const slugs = new Set(sections.map((s) => s.slug));
+		return lessonPage.quizzes
+			.flatMap((q) => q.questions.map((question) => ({ question, quiz: q })))
+			.filter(({ question, quiz }) => {
+				const slug = question.sectionSlug || quiz.section_slug;
+				return !slug || !slugs.has(slug);
+			})
+			.map(({ question }) => question);
+	});
+
+	/** Összes inline ellenőrző blokk azonosítója a teljes lecke-haladás követéséhez. */
+	let quizBlockIds = $derived.by(() => {
+		const ids: string[] = [];
+		for (const s of sections) {
+			if (sectionQuestions(s.slug).length > 0) ids.push(s.slug);
+		}
+		if (unassignedQuestions.length > 0) ids.push('__unassigned__');
+		return ids;
+	});
+
+	let blockResults = $state<Record<string, { score: number; total: number }>>({});
+	let autoReported = $state(false);
+	let lastLessonId = '';
+
+	$effect(() => {
+		const id = lessonPage.lesson.id;
+		if (id !== lastLessonId) {
+			lastLessonId = id;
+			blockResults = {};
+			autoReported = false;
+		}
+	});
+
+	let completedBlocks = $derived(quizBlockIds.filter((id) => blockResults[id] !== undefined).length);
+
+	/* Horgonyra ugrás megnyitáskor (#bekezdes vagy offline ?section=). */
+	let scrolledFor = '';
+	$effect(() => {
+		if (!browser) return;
+		const id = lessonPage.lesson.id;
+		let hash = '';
+		try {
+			hash = decodeURIComponent(page.url.hash.slice(1) || (offline ? page.url.searchParams.get('section') ?? '' : ''));
+		} catch {
+			/* Hibás horgony. */
+		}
+		const key = `${id}#${hash}`;
+		if (!hash || scrolledFor === key) return;
+		scrolledFor = key;
+		const frame = requestAnimationFrame(() => {
+			document.getElementById(hash)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+		});
+		return () => cancelAnimationFrame(frame);
+	});
+
+	/** Nagy modalban megnyitott teljes lecke kvíz. */
+	let quizModal = $state<{ title: string; questions: QuizQuestion[]; version: string } | null>(null);
+	$effect(() => { onBusyChange?.(quizModal !== null); });
+	function openQuiz(title: string, questions: QuizQuestion[]) {
+		quizModal = { title, questions, version: quizVersion };
+	}
+
+	/* Utoljára megnyitott lecke naplózása a Tanulás oldal Folytatás gombjához. */
+	$effect(() => {
+		const id = lessonPage.lesson.id;
+		const title = lessonPage.lesson.title;
+		if (id) markLessonOpened(id, title);
+	});
 
 	$effect(() => tutorial?.register('lesson', {
-		prepare() {
-			if (step < 0 && sections.length > 0) step = 0;
-		},
+		prepare() {},
 		close() { quizModal = null; }
 	}));
 
@@ -173,6 +129,22 @@
 
 	async function reportProgress(score: number, total: number) {
 		await queueProgress(lessonPage.lesson.id, quizModal?.version ?? quizVersion, score, total);
+	}
+
+	function onBlockComplete(blockId: string, score: number, total: number) {
+		blockResults = { ...blockResults, [blockId]: { score, total } };
+		if (autoReported || quizBlockIds.length === 0) return;
+		const allDone = quizBlockIds.every((id) => blockResults[id] !== undefined);
+		if (allDone) {
+			autoReported = true;
+			const sumScore = quizBlockIds.reduce((acc, id) => acc + (blockResults[id]?.score ?? 0), 0);
+			const sumTotal = quizBlockIds.reduce((acc, id) => acc + (blockResults[id]?.total ?? 0), 0);
+			if (sumTotal > 0) void reportProgress(sumScore, sumTotal);
+		}
+	}
+
+	function jumpTo(slug: string) {
+		document.getElementById(slug)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
 	}
 
 	/** A leckéhez csatolt saját csomagok. */
@@ -193,88 +165,135 @@
 	<meta name="description" content="{lessonPage.lesson.title} lecke." />
 </svelte:head>
 
-{#if atCover}
-	<div class="sticky top-0 z-30 -mx-4 border-b border-stone-200/70 bg-white/90 backdrop-blur-xl sm:-mx-6 lg:-mx-8 dark:border-white/10 dark:bg-stone-950/90" style="padding-top: env(safe-area-inset-top);">
-		<div class="mx-auto flex w-full max-w-3xl items-center gap-2 px-3 py-1.5">
-			<IconButton ariaLabel="Vissza a tananyagokhoz" size={44} onclick={exitLesson}>
-				<ArrowLeft size={21} />
-			</IconButton>
-			<div class="min-w-0 flex-1">
-				<p class="truncate text-[17px] font-extrabold tracking-tight text-ink-900 dark:text-white">
-					<ScrollableText text={lessonPage.lesson.title} lines={1} />
-				</p>
-			</div>
-			{#if allQuestions.length > 0}
-				<IconButton
-					ariaLabel="Teljes lecke kvíz: {allQuestions.length} kérdés"
-					title="Teljes lecke kvíz"
-					size={44}
-					onclick={() => openQuiz('Teljes lecke kvíz', allQuestions)}
-				>
-					<Dices size={20} />
-				</IconButton>
-			{/if}
-		</div>
-	</div>
-
-	<div class="mx-auto w-full max-w-xl px-2">
-		<div class="grid min-h-[56dvh] place-items-center py-6 text-center">
-			<div class="w-full">
-				<p class="text-[12px] font-bold tracking-[0.14em] text-stone-500 uppercase dark:text-stone-400">
-					{lessonPage.material.title}
-				</p>
-				<h1 class="font-display mt-2 text-[30px] leading-tight font-extrabold tracking-tight text-balance text-ink-900 sm:text-[34px] dark:text-white">
-					{lessonPage.lesson.title}
-				</h1>
-				<p class="mt-3 text-[13px] font-medium text-stone-500 dark:text-stone-400">
-					{total} bekezdés{#if allQuestions.length > 0} · {allQuestions.length} kérdés{/if}
-				</p>
-			</div>
+<div
+	class="sticky top-0 z-30 -mx-4 border-b border-stone-200/70 bg-white/90 backdrop-blur-xl sm:-mx-6 lg:-mx-8 dark:border-white/10 dark:bg-stone-950/90"
+	style="padding-top: env(safe-area-inset-top);"
+>
+	<div class="mx-auto flex w-full max-w-3xl items-center gap-2 px-3 py-2 sm:px-6 lg:px-8">
+		<IconButton ariaLabel="Vissza a tananyagokhoz" size={44} onclick={exitLesson}>
+			<ArrowLeft size={21} />
+		</IconButton>
+		<div class="min-w-0 flex-1">
+			<h1 class="font-display truncate text-[18px] leading-tight font-extrabold tracking-tight text-ink-900 sm:text-[20px] dark:text-white">
+				<ScrollableText text={lessonPage.lesson.title} lines={1} />
+			</h1>
+			<p class="truncate text-[12px] font-medium text-stone-500 dark:text-stone-400">
+				{lessonPage.material.title}{#if quizBlockIds.length > 0} · {completedBlocks}/{quizBlockIds.length} ellenőrzés kész{:else if sections.length > 0} · {sections.length} bekezdés{/if}
+			</p>
 		</div>
 		{#if allQuestions.length > 0}
-			<button
-				type="button"
-				data-tutorial="lesson-quiz"
+			<IconButton
+				tutorialId="lesson-quiz"
+				ariaLabel="Teljes lecke kvíz: {allQuestions.length} kérdés"
+				title="Teljes lecke kvíz"
+				size={44}
 				onclick={() => openQuiz('Teljes lecke kvíz', allQuestions)}
-				class="mt-6 flex w-full items-center justify-center gap-2 rounded-2xl bg-ink-900 px-5 py-3.5 text-[16px] font-bold text-white transition hover:opacity-90 active:scale-[0.99] motion-reduce:transition-none motion-reduce:active:scale-100 dark:bg-white dark:text-ink-900"
 			>
-				<Dices size={19} aria-hidden="true" />
-				Gyakorlás
-			</button>
+				<Dices size={20} />
+			</IconButton>
 		{/if}
 	</div>
-{:else if current}
-	<div class="sticky top-0 z-30 -mx-4 border-b border-stone-200/70 bg-white/90 backdrop-blur-xl sm:-mx-6 lg:-mx-8 dark:border-white/10 dark:bg-stone-950/90" style="padding-top: env(safe-area-inset-top);">
-		<div class="mx-auto flex w-full max-w-3xl items-center gap-2 px-3 py-1.5">
-			<IconButton ariaLabel="Lecke bezárása" title="Lecke bezárása" size={44} onclick={exitLesson}>
-				<ArrowLeft size={21} />
-			</IconButton>
-			<h1 class="min-w-0 flex-1 truncate text-[17px] font-extrabold tracking-tight text-ink-900 dark:text-white">
-				{current.title}
-			</h1>
-			{#if currentCount > 0}
-				<IconButton
-					tutorialId="section-quiz"
-					ariaLabel="Gyakorlás: {current.title}, {currentCount} kérdés"
-					title="Gyakorlás"
-					size={44}
-					onclick={() => current && openQuiz(`${current.title}: kvíz`, sectionQuestions(current.slug))}
-				>
-					<Dices size={20} />
-				</IconButton>
-			{/if}
-		</div>
-	</div>
+</div>
 
-	<article data-tutorial="lesson-section" class="mt-4 scroll-mt-20">
-		<div class="leardy-md reader-full">
-			<LessonContent doc={current.doc} md={current.md} />
+{#if sections.length >= 2}
+	<nav aria-label="Tartalomjegyzék" class="-mx-4 mt-4 flex gap-1.5 overflow-x-auto px-4 pb-1 sm:-mx-6 sm:px-6 lg:-mx-8 lg:px-8">
+		{#each sections as section, i (section.slug)}
+			{@const done = blockResults[section.slug] !== undefined}
+			<button
+				type="button"
+				onclick={() => jumpTo(section.slug)}
+				class={[
+					'flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-1.5 text-[12px] font-bold transition active:scale-[0.98]',
+					done
+						? 'border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-500/30 dark:bg-emerald-500/15 dark:text-emerald-300'
+						: 'border-stone-200 bg-white text-stone-600 hover:border-stone-300 hover:text-ink-900 dark:border-white/10 dark:bg-stone-900 dark:text-stone-300 dark:hover:border-white/20 dark:hover:text-white'
+				]}
+			>
+				{#if done}
+					<Check size={13} strokeWidth={3} aria-hidden="true" />
+				{:else}
+					<span class="text-stone-400 tabular-nums dark:text-stone-500">{i + 1}.</span>
+				{/if}
+				<span class="max-w-[180px] truncate">{section.title}</span>
+			</button>
+		{/each}
+	</nav>
+{/if}
+
+<div class="mt-5 space-y-10">
+	{#each sections as section, index (section.slug)}
+		{@const secQuestions = sectionQuestions(section.slug)}
+		<section
+			id={section.slug}
+			data-tutorial={index === 0 ? 'lesson-section' : undefined}
+			class="scroll-mt-20"
+		>
+			<div class="mb-3 flex items-center gap-2.5">
+				<span
+					class="grid size-7 shrink-0 place-items-center rounded-xl bg-brand-50 text-[12px] font-extrabold text-brand-600 tabular-nums dark:bg-brand-500/20 dark:text-brand-300"
+					aria-hidden="true"
+				>
+					{index + 1}
+				</span>
+				<h2 class="font-display min-w-0 flex-1 text-[21px] leading-snug font-extrabold tracking-tight text-ink-900 sm:text-[23px] dark:text-white">
+					{section.title}
+				</h2>
+			</div>
+
+			<div class="leardy-md reader-full">
+				<LessonContent doc={section.doc} md={section.md} />
+			</div>
+
+			{#if secQuestions.length > 0}
+				<InlineSectionQuiz
+					questions={secQuestions}
+					sectionTitle={section.title}
+					tutorialId={index === 0 ? 'section-quiz' : undefined}
+					onComplete={(score, total) => onBlockComplete(section.slug, score, total)}
+				/>
+			{/if}
+		</section>
+	{/each}
+
+	{#if unassignedQuestions.length > 0}
+		<section class="scroll-mt-20">
+			<InlineSectionQuiz
+				questions={unassignedQuestions}
+				sectionTitle="További kérdések"
+				onComplete={(score, total) => onBlockComplete('__unassigned__', score, total)}
+			/>
+		</section>
+	{/if}
+</div>
+
+{#if allQuestions.length > 0}
+	<section
+		aria-label="Teljes lecke gyakorlása"
+		class="mt-10 rounded-3xl border border-stone-200 bg-white p-5 dark:border-white/10 dark:bg-stone-900"
+	>
+		<div class="flex flex-wrap items-center justify-between gap-3">
+			<div class="min-w-0">
+				<h2 class="font-display text-[17px] font-extrabold tracking-tight text-ink-900 dark:text-white">
+					Teljes lecke kvíz
+				</h2>
+				<p class="mt-0.5 text-[13px] font-medium text-stone-500 dark:text-stone-400">
+					Mind a(z) {allQuestions.length} kérdés vegyesen, egy menetben.
+				</p>
+			</div>
+			<button
+				type="button"
+				onclick={() => openQuiz('Teljes lecke kvíz', allQuestions)}
+				class="flex items-center justify-center gap-2 rounded-2xl bg-ink-900 px-5 py-3 text-[14px] font-bold text-white transition hover:opacity-90 active:scale-[0.98] motion-reduce:transition-none motion-reduce:active:scale-100 dark:bg-white dark:text-ink-900"
+			>
+				<Dices size={18} aria-hidden="true" />
+				Gyakorlás
+			</button>
 		</div>
-	</article>
+	</section>
 {/if}
 
 {#if related.length > 0}
-	<section aria-label="Kártyacsomagok" class="mx-auto mt-6 w-full max-w-xl">
+	<section aria-label="Kártyacsomagok" class="mt-8">
 		<h2 class="font-display px-1 text-[17px] font-extrabold tracking-tight text-ink-900 dark:text-white">
 			Kártyacsomagok
 		</h2>
@@ -301,67 +320,6 @@
 		</div>
 	</section>
 {/if}
-
-<div aria-hidden="true" class="h-24"></div>
-
-<div class="fixed inset-x-0 bottom-0 z-40" role="navigation" aria-label="Lecke lapozó">
-	<div
-		class="border-t border-stone-200 bg-white/95 backdrop-blur-xl dark:border-white/10 dark:bg-stone-950/95"
-		style="padding-bottom: max(0.75rem, var(--app-safe-area-bottom));"
-	>
-		<div class="mx-auto flex w-full max-w-3xl items-center gap-2 px-4 pt-2.5 sm:px-6">
-			<button
-				type="button"
-				onclick={atCover ? exitLesson : goPrev}
-				aria-label={atCover ? 'Vissza a tananyagokhoz' : step === 0 ? 'Vissza a borítóra' : 'Előző bekezdés'}
-				class="flex items-center gap-1.5 rounded-full border border-stone-200 bg-white px-4 py-2.5 text-[14px] font-bold text-ink-900 transition hover:bg-stone-50 active:scale-[0.98] motion-reduce:transition-none motion-reduce:active:scale-100 dark:border-white/10 dark:bg-stone-900 dark:text-white dark:hover:bg-white/5"
-			>
-				<ArrowLeft size={16} aria-hidden="true" />
-				Vissza
-			</button>
-			{#if total > 0}
-				<p
-					role="status"
-					aria-label={atCover ? `Borító, összesen ${total} bekezdés` : `${step + 1}. bekezdés, összesen ${total}`}
-					class="min-w-0 flex-1 text-center text-[13px] font-bold text-stone-500 tabular-nums dark:text-stone-400"
-				>
-					{atCover ? 0 : step + 1} / {total}
-				</p>
-				{#if atCover}
-					<button
-						type="button"
-						onclick={goNext}
-						aria-label="Tovább az első bekezdésre"
-						class="flex items-center gap-1.5 rounded-full bg-ink-900 px-4 py-2.5 text-[14px] font-bold text-white transition hover:opacity-90 active:scale-[0.98] motion-reduce:transition-none motion-reduce:active:scale-100 dark:bg-white dark:text-ink-900"
-					>
-						Tovább
-						<ArrowRight size={16} aria-hidden="true" />
-					</button>
-				{:else if step + 1 < total}
-					<button
-						type="button"
-						onclick={goNext}
-						aria-label="Következő bekezdés"
-						class="flex items-center gap-1.5 rounded-full bg-ink-900 px-4 py-2.5 text-[14px] font-bold text-white transition hover:opacity-90 active:scale-[0.98] motion-reduce:transition-none motion-reduce:active:scale-100 dark:bg-white dark:text-ink-900"
-					>
-						Előre
-						<ArrowRight size={16} aria-hidden="true" />
-					</button>
-				{:else}
-					<button
-						type="button"
-						onclick={goNext}
-						aria-label="Befejezés, kilépés a leckéből"
-						class="flex items-center gap-1.5 rounded-full bg-ink-900 px-4 py-2.5 text-[14px] font-bold text-white transition hover:opacity-90 active:scale-[0.98] motion-reduce:transition-none motion-reduce:active:scale-100 dark:bg-white dark:text-ink-900"
-					>
-						Befejezés
-						<Check size={16} aria-hidden="true" />
-					</button>
-				{/if}
-			{/if}
-		</div>
-	</div>
-</div>
 
 <QuizModal open={quizModal !== null} label={quizModal?.title ?? 'Kvíz'} title={quizModal?.title} onClose={() => (quizModal = null)}>
 	{#if quizModal}
