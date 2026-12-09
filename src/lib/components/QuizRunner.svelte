@@ -2,7 +2,7 @@
 	import QuestionImage from '$lib/components/quiz/QuestionImage.svelte';
 	import { untrack } from 'svelte';
 	import { browser } from '$app/environment';
-	import { ArrowRight, ChevronDown, LogOut, RotateCcw, CircleCheck, CircleX, Trophy } from '@lucide/svelte';
+	import { ChevronDown, LogOut, RotateCcw, CircleCheck, CircleX, Trophy } from '@lucide/svelte';
 	import type { QuizQuestion } from '$lib/curriculum/curriculum';
 	import { correctQuizAnswer as correctOf, isQuizAnswerCorrect as isCorrect, formatQuizAnswer } from '$lib/quiz/quiz-answers';
 	import { gameFor } from '$lib/question-types/components';
@@ -165,16 +165,16 @@
 {#if active.length === 0}
 	<p class="py-4 text-center text-sm font-medium text-stone-500 dark:text-stone-400">Nincs kérdés.</p>
 {:else if finished}
-	<div class="mx-auto flex min-h-[calc(100dvh-140px)] w-full max-w-[480px] flex-col justify-center py-6 sm:py-10">
+	<div class="anim-quiz-in mx-auto flex min-h-[calc(100dvh-140px)] w-full max-w-[480px] flex-col justify-center py-6 sm:py-10">
 		<section aria-label="Kvíz eredménye" class="relative overflow-hidden rounded-[28px] border border-brand-100 bg-brand-50 px-5 pt-7 pb-6 text-center shadow-xl shadow-brand-500/5 sm:px-8 dark:border-brand-500/20 dark:bg-brand-500/10 dark:shadow-none">
 			<div class="relative mx-auto grid size-44 place-items-center">
 				<svg class="absolute inset-0 size-full -rotate-90" viewBox="0 0 176 176" fill="none" aria-hidden="true">
 					<circle cx="88" cy="88" r="78" stroke="currentColor" stroke-width="9" class="text-brand-500/10 dark:text-white/10" />
-					<circle cx="88" cy="88" r="78" stroke="currentColor" stroke-width="9" stroke-linecap={pct > 0 ? 'round' : 'butt'} pathLength="100" stroke-dasharray={`${pct} 100`} class="text-brand-500 dark:text-indigo-400" />
+					<circle cx="88" cy="88" r="78" stroke="currentColor" stroke-width="9" stroke-linecap={pct > 0 ? 'round' : 'butt'} pathLength="100" stroke-dasharray={`${pct} 100`} class="text-brand-500 transition-all duration-500 dark:text-indigo-400" />
 				</svg>
 				<p class="font-display text-[52px] leading-none font-extrabold tracking-tight text-ink-900 tabular-nums dark:text-white">{pct}%</p>
 				{#if score === active.length}
-					<span class="absolute right-0 bottom-1 grid size-11 place-items-center rounded-2xl border-4 border-brand-50 bg-brand-500 text-white dark:border-stone-950"><Trophy size={21} /></span>
+					<span class="anim-pop absolute right-0 bottom-1 grid size-11 place-items-center rounded-2xl border-4 border-brand-50 bg-brand-500 text-white dark:border-stone-950"><Trophy size={21} /></span>
 				{/if}
 			</div>
 			<h2 class="mt-5 font-display text-[28px] leading-tight font-extrabold tracking-tight text-ink-900 dark:text-white">
@@ -241,45 +241,47 @@
 		<div class="grid flex-1 place-items-center pt-4 pb-24">
 			<div class={['w-full', compact ? 'max-w-[450px]' : 'max-w-[550px]']}>
 				{#key current.id}
-					<p class="text-[18px] leading-snug font-extrabold text-balance text-ink-900 sm:text-[20px] dark:text-white">
-						{current.question_text}
-					</p>
-					{#if current.imageUrl && current.type !== 'map'}<div class="mt-3"><QuestionImage src={current.imageUrl} /></div>{/if}
-					<div class="mt-3">
-						{#if gameQuestions[current.id]}
-							<Game
-								q={gameQuestions[current.id]}
-								onAnswer={answer}
-								picked={answered ?? null}
-								correct={answered !== undefined ? correctOf(current) : null}
-							/>
-						{/if}
+					<div class="anim-quiz-in">
+						<p class="text-[18px] leading-snug font-extrabold text-balance text-ink-900 sm:text-[20px] dark:text-white">
+							{current.question_text}
+						</p>
+						{#if current.imageUrl && current.type !== 'map'}<div class="mt-3"><QuestionImage src={current.imageUrl} /></div>{/if}
+						<div class="mt-3">
+							{#if gameQuestions[current.id]}
+								<Game
+									q={gameQuestions[current.id]}
+									onAnswer={answer}
+									picked={answered ?? null}
+									correct={answered !== undefined ? correctOf(current) : null}
+								/>
+							{/if}
+						</div>
 					</div>
 				{/key}
 
 				{#if answered !== undefined}
-					<p class={['mt-3 flex items-start gap-1.5 text-[14px] font-semibold', ok ? 'text-emerald-600 dark:text-emerald-300' : 'text-red-600 dark:text-red-300']}>
-						{#if ok}
-							<CircleCheck size={17} class="mt-0.5 shrink-0" /> Helyes!
-						{:else}
-							<CircleX size={17} class="mt-0.5 shrink-0" />
-							<span>Helyes válasz: {prettyCorrect(current)}</span>
+					<div class="anim-feedback-in">
+						<p class={['mt-3 flex items-start gap-1.5 text-[14px] font-semibold', ok ? 'text-emerald-600 dark:text-emerald-300' : 'text-red-600 dark:text-red-300']}>
+							{#if ok}
+								<CircleCheck size={17} class="mt-0.5 shrink-0" /> Helyes!
+							{:else}
+								<CircleX size={17} class="mt-0.5 shrink-0" />
+								<span>Helyes válasz: {prettyCorrect(current)}</span>
+							{/if}
+						</p>
+						{#if !reduced}
+							<div
+								class="mt-3 h-1 overflow-hidden rounded-full bg-stone-100 dark:bg-white/10"
+								aria-hidden="true"
+							>
+								{#key current.id + (answered ?? '')}
+									<div
+										class={['anim-auto-fill h-full rounded-full', ok ? 'bg-emerald-500' : 'bg-red-500']}
+										style="animation-duration: {autoMs}ms"
+									></div>
+								{/key}
+							</div>
 						{/if}
-					</p>
-					{#if !reduced}
-						<div
-							class="mt-3 h-1 overflow-hidden rounded-full bg-stone-100 dark:bg-white/10"
-							aria-hidden="true"
-						>
-							{#key current.id + (answered ?? '')}
-								<div class="anim-auto-fill h-full rounded-full bg-brand-500" style="animation-duration: {autoMs}ms"></div>
-							{/key}
-						</div>
-					{/if}
-					<div class="mt-3">
-						<Button size="lg" block onclick={next}>
-							{idx >= active.length - 1 ? 'Eredmény' : 'Tovább'} <ArrowRight size={17} />
-						</Button>
 					</div>
 				{/if}
 			</div>

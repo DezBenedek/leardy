@@ -3,7 +3,25 @@ import { browser } from '$app/environment';
 /* Közös app-beállítások (localStorage: leardy-settings).
    A beállítások oldal írja, a QuickPractice és társai olvassák. */
 
-export type FontFamilyChoice = 'system' | 'modern' | 'book' | 'excalifont';
+export const FONT_FAMILY_CHOICES = [
+	'system',
+	'modern',
+	'plus-jakarta',
+	'dm-sans',
+	'nunito',
+	'lexend',
+	'atkinson',
+	'outfit',
+	'space-grotesk',
+	'book',
+	'lora',
+	'merriweather',
+	'jetbrains-mono',
+	'excalifont',
+	'patrick-hand'
+] as const;
+
+export type FontFamilyChoice = (typeof FONT_FAMILY_CHOICES)[number];
 
 export interface AppSettings {
 	reminder: boolean;
@@ -84,7 +102,9 @@ function clampMuted(v: unknown): string[] {
 }
 
 function clampFontFamily(v: unknown): FontFamilyChoice {
-	return v === 'modern' || v === 'book' || v === 'excalifont' ? v : 'system';
+	return typeof v === 'string' && (FONT_FAMILY_CHOICES as readonly string[]).includes(v)
+		? (v as FontFamilyChoice)
+		: 'system';
 }
 
 function clampReaderFontScale(v: unknown): number {
