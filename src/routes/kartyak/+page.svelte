@@ -154,6 +154,7 @@
 	let deckOpen = $state(false);
 	let picker = $state<'subject' | null>(null);
 	let dTitle = $state('');
+	let dDescription = $state('');
 	let dSubject = $state('');
 	let dBusy = $state(false);
 	/** Automatikus típus a választott tantárgy alapján: nyelvnél Szókártya, máshol Tanulókártya. */
@@ -162,6 +163,7 @@
 
 	function openDeckSheet() {
 		dTitle = '';
+		dDescription = '';
 		dSubject = subjectId;
 		dBusy = false;
 		picker = null;
@@ -186,6 +188,7 @@
 				headers: { 'content-type': 'application/json' },
 				body: JSON.stringify({
 					title: dTitle.trim(),
+					description: dDescription.trim(),
 					kind: 'cards',
 					subjectId: dSubject || undefined
 				})
@@ -370,6 +373,7 @@
 	open={deckOpen}
 	onClose={() => (deckOpen = false)}
 	bind:dTitle
+	bind:dDescription
 	{dSubjectTitle}
 	{dBusy}
 	onPickSubject={() => (picker = 'subject')}

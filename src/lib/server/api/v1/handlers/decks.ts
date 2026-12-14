@@ -56,11 +56,12 @@ export async function handleDecks(ctx: RouteCtx): Promise<Response | null> {
 			return err('Publikálni csak tanár tud.', 403);
 		}
 		const isPublic = wantsPublic ? 1 : 0;
+		const description = String(body.description ?? '').trim().slice(0, 500);
 		await ensureCurriculumSchema(db);
 		const batch: { run: () => Promise<unknown> }[] = [];
 		batch.push(
-			db.prepare(`INSERT INTO decks (id, user_id, title, kind, card_kind, subject_id, level_id, material_id, lesson_id, is_public, is_lesson, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, 0, ?, ?)`)
-				.bind(id, user.id, title.slice(0, 200), 'cards', cardKind, subjectId, String(body.levelId ?? body.level_id ?? '').trim() || null, String(body.materialId ?? body.material_id ?? '').trim() || null, isPublic, user.id, now) as unknown as { run: () => Promise<unknown> }
+			db.prepare(`INSERT INTO decks (id, user_id, title, description, kind, card_kind, subject_id, level_id, material_id, lesson_id, is_public, is_lesson, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, 0, ?, ?)`)
+				.bind(id, user.id, title.slice(0, 200), description, 'cards', cardKind, subjectId, String(body.levelId ?? body.level_id ?? '').trim() || null, String(body.materialId ?? body.material_id ?? '').trim() || null, isPublic, user.id, now) as unknown as { run: () => Promise<unknown> }
 		);
 		for (let i = 0; i < cleanCards.length; i++) {
 			batch.push(
@@ -86,7 +87,7 @@ export async function handleDecks(ctx: RouteCtx): Promise<Response | null> {
 		if ((owner.isLesson ?? 0) === 1) return err('Ezt a csomagot a lecke szerkesztőben szerkesztheted.', 403);
 		if (method === 'GET') {
 			const deck = await db
-				.prepare(`SELECT id, title, COALESCE(kind, 'cards') AS kind, COALESCE(card_kind, 'word') AS cardKind, subject_id AS subjectId, level_id AS levelId, material_id AS materialId, lesson_id AS lessonId, COALESCE(is_public, 0) AS isPublic FROM decks WHERE id = ?`)
+				.prepare(`SELECT id, title, COALESCE(description, '') AS description, COALESCE(kind, 'cards') AS kind, COALESCE(card_kind, 'word') AS cardKind, subject_id AS subjectId, level_id AS levelId, material_id AS materialId, lesson_id AS lessonId, COALESCE(is_public, 0) AS isPublic FROM decks WHERE id = ?`)
 				.bind(second)
 				.first();
 			const cards = await db
@@ -104,6 +105,10 @@ export async function handleDecks(ctx: RouteCtx): Promise<Response | null> {
 				if (!t) return err('Add meg a csomag címét.', 400);
 				sets.push('title = ?');
 				args.push(t.slice(0, 200));
+			}
+			if (body.description !== undefined) {
+				sets.push('description = ?');
+				args.push(String(body.description ?? '').trim().slice(0, 500));
 			}
 			if (body.subjectId !== undefined || body.subject_id !== undefined) {
 				sets.push('subject_id = ?');

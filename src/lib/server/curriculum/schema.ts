@@ -112,6 +112,7 @@ async function ensureCurriculumSchemaOnce(db: D1Database): Promise<void> {
 				id TEXT PRIMARY KEY,
 				user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
 				title TEXT NOT NULL,
+				description TEXT NOT NULL DEFAULT '',
 				kind TEXT NOT NULL DEFAULT 'cards',
 				card_kind TEXT NOT NULL DEFAULT 'word',
 				subject_id TEXT,
@@ -242,7 +243,8 @@ async function ensureCurriculumSchemaOnce(db: D1Database): Promise<void> {
 		[6, 'interval_days', `ALTER TABLE card_progress ADD COLUMN interval_days INTEGER NOT NULL DEFAULT 0`],
 		[6, 'due_day', `ALTER TABLE card_progress ADD COLUMN due_day INTEGER NOT NULL DEFAULT 0`],
 		[0, 'is_lesson', `ALTER TABLE decks ADD COLUMN is_lesson INTEGER NOT NULL DEFAULT 0`],
-		[0, 'created_by', `ALTER TABLE decks ADD COLUMN created_by TEXT REFERENCES users(id) ON DELETE SET NULL`]
+		[0, 'created_by', `ALTER TABLE decks ADD COLUMN created_by TEXT REFERENCES users(id) ON DELETE SET NULL`],
+		[0, 'description', `ALTER TABLE decks ADD COLUMN description TEXT NOT NULL DEFAULT ''`]
 	];
 	for (const [table, column, ddl] of additions) {
 		if (have[table].has(column)) continue;

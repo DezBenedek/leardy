@@ -185,8 +185,9 @@
 		</div>
 		<IconButton
 			ariaLabel="Mentés"
-			title={dirty ? 'Mentés' : 'Nincs változás'}
+			title={dirty ? 'Nem mentett változások mentése' : 'Nincs változás'}
 			size={44}
+			tone={dirty ? 'warn' : 'default'}
 			disabled={!dirty || saving}
 			onclick={() => void save()}
 		>

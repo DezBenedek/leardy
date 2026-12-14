@@ -347,6 +347,11 @@
 			<p class="truncate text-[13px] font-medium text-stone-500 dark:text-stone-400">
 				{deckCardKindLabel(pkg.cardKind)}{#if pkg.subjectTitle} · {pkg.subjectTitle}{/if}{#if pkg.levelTitle} · {pkg.levelTitle}{/if}{#if pkg.materialTitle} · {pkg.materialTitle}{/if} · {total} kártya
 			</p>
+			{#if pkg.description?.trim()}
+				<p class="mt-1 line-clamp-3 text-[13px] leading-snug text-stone-500 dark:text-stone-400">
+					{pkg.description.trim()}
+				</p>
+			{/if}
 		</div>
 		{#if pkg.mine}
 			<IconButton ariaLabel="Csomag szerkesztése" size={44} onclick={goEdit}>

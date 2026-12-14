@@ -48,6 +48,7 @@
 
 	// Piszkozat (már csak kártyacsomag van, kvízfajta nélkül)
 	let title = $state('');
+	let description = $state('');
 	let cardKind = $state<DeckCardKind>('word');
 	let subjectId = $state('');
 	let levelId = $state('');
@@ -67,6 +68,7 @@
 	// Szerver-pillanatkép a dirty-figyeléshez
 	let snap = $state({
 		title: '',
+		description: '',
 		cardKind: 'word' as DeckCardKind,
 		subject: null as string | null,
 		level: null as string | null,
@@ -89,6 +91,7 @@
 	/** Változott-e valami a betöltött állapothoz képest? */
 	let dirty = $derived.by(() => {
 		if (norm(title) !== snap.title) return true;
+		if (norm(description) !== snap.description) return true;
 		if (cardKind !== snap.cardKind) return true;
 		if (isPublic !== snap.isPublic) return true;
 		if ((subjectId || null) !== snap.subject) return true;
@@ -133,13 +136,15 @@
 			const j = await res.json();
 			const d = j.deck;
 			title = d.title ?? '';
+			description = typeof d.description === 'string' ? d.description : '';
 			cardKind = d.cardKind === 'study' ? 'study' : 'word';
 			subjectId = d.subjectId ?? '';
 			levelId = d.levelId ?? '';
 			materialId = d.materialId ?? '';
 			isPublic = d.isPublic === true;
 			snap = {
-				title,
+				title: norm(title),
+				description: norm(description),
 				cardKind,
 				subject: d.subjectId ?? null,
 				level: d.levelId ?? null,
@@ -396,7 +401,9 @@
 		// Publikálás csak tanárnak megy: diák mentése ezt nem érinti.
 		// Leckéhez csatolni csak a lecke szerkesztőből lehet.
 		const patch: Record<string, string | boolean | null> = {};
+		const desc = norm(description);
 		if (t !== snap.title) patch.title = t;
+		if (desc !== snap.description) patch.description = desc;
 		if ((subjectId || null) !== snap.subject) patch.subjectId = subjectId || null;
 			if ((levelId || null) !== snap.level) patch.levelId = levelId || null;
 			if ((materialId || null) !== snap.material) patch.materialId = materialId || null;
@@ -410,6 +417,7 @@
 				if (!res.ok) throw new Error(await readError(res, 'Nem sikerült menteni a beállításokat.'));
 			snap = {
 				title: t,
+				description: desc,
 				cardKind,
 				subject: subjectId || null,
 				level: levelId || null,
@@ -425,6 +433,7 @@
 				// marad a helyi érték
 			}
 				title = t;
+				description = desc;
 			}
 			// 2. Törölt kártyák egyetlen kérésben.
 			if (removedIds.length > 0) {
@@ -576,8 +585,9 @@
 		</IconButton>
 		<IconButton
 			ariaLabel="Mentés"
-			title={dirty ? 'Mentés' : 'Nincs változás'}
+			title={dirty ? 'Nem mentett változások mentése' : 'Nincs változás'}
 			size={44}
+			tone={dirty ? 'warn' : 'default'}
 			disabled={!dirty || saving}
 			onclick={() => void save()}
 		>
@@ -619,6 +629,7 @@
 	{loading}
 	{loadError}
 	bind:title
+	bind:description
 	{subjectTitle}
 	{levelTitle}
 	{levelLabel}

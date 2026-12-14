@@ -104,6 +104,7 @@ export interface CardPackRow {
 export interface PublishedDeckRow {
 	id: string;
 	title: string;
+	description?: string;
 	kind: string;
 	cardKind: string;
 	subjectTitle: string;

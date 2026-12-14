@@ -37,7 +37,7 @@ export const GET: RequestHandler = async (event) => {
 		if (g instanceof Response) return g;
 		const 		deck = await db
 			.prepare(
-				`SELECT id, title, COALESCE(kind, 'cards') AS kind,
+				`SELECT id, title, COALESCE(description, '') AS description, COALESCE(kind, 'cards') AS kind,
 					COALESCE(card_kind, 'word') AS cardKind,
 					subject_id AS subjectId, level_id AS levelId,
 					material_id AS materialId, lesson_id AS lessonId,
@@ -49,6 +49,7 @@ export const GET: RequestHandler = async (event) => {
 			.first<{
 				id: string;
 				title: string;
+				description: string;
 				kind: string;
 				cardKind: string;
 				subjectId: string | null;
@@ -118,6 +119,7 @@ export const GET: RequestHandler = async (event) => {
 			deck: {
 				id: deck.id,
 				title: deck.title,
+				description: deck.description ?? '',
 				kind: deck.kind === 'quiz' ? 'quiz' : 'cards',
 				cardKind: deck.cardKind === 'study' ? 'study' : 'word',
 				subjectId: deck.subjectId,
@@ -143,6 +145,7 @@ export const PATCH: RequestHandler = async (event) => {
 	if (!db) return json({ error: 'Az adatbázis most nem elérhető.' }, { status: 503 });
 	let body: {
 		title?: string;
+		description?: string;
 		kind?: string;
 		cardKind?: string;
 		subjectId?: string | null;
@@ -187,10 +190,14 @@ export const PATCH: RequestHandler = async (event) => {
 		const sets: string[] = [];
 		const args: (string | number | null)[] = [];
 		if (body.title !== undefined) {
-			const title = body.title.trim();
+			const title = body.title.trim().slice(0, 80);
 			if (!title) return json({ error: 'Add meg a csomag címét!' }, { status: 400 });
 			sets.push('title = ?');
 			args.push(title);
+		}
+		if (body.description !== undefined) {
+			sets.push('description = ?');
+			args.push(String(body.description ?? '').trim().slice(0, 500));
 		}
 		if (body.kind !== undefined) {
 			if (body.kind !== 'cards')

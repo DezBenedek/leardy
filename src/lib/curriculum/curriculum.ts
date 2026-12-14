@@ -117,6 +117,8 @@ export function isStudyDeck(kind?: string | null): boolean {
 export interface Package {
 	quizId: string;
 	title: string;
+	/** Rövid leírás a csomaghoz (saját csomagoknál szerkeszthető). */
+	description?: string;
 	sectionSlug: string;
 	lessonId: string;
 	lessonTitle: string;

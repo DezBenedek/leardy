@@ -137,7 +137,7 @@
 			if (savedFilter === 'saved' && !savedIds[p.quizId]) return false;
 			if (!q) return true;
 			const hay = normHu(
-				[p.title, p.subjectTitle, p.levelTitle, p.lessonTitle, p.materialTitle]
+				[p.title, p.description, p.subjectTitle, p.levelTitle, p.lessonTitle, p.materialTitle]
 					.filter(Boolean)
 					.join(' ')
 			);
@@ -405,6 +405,11 @@
 						<span class="font-display line-clamp-2 text-[15px] leading-snug font-extrabold text-ink-900 dark:text-white">
 							{pkg.title}
 						</span>
+						{#if pkg.description?.trim()}
+							<span class="mt-0.5 line-clamp-2 block text-[12px] leading-snug font-medium text-stone-500 dark:text-stone-400">
+								{pkg.description.trim()}
+							</span>
+						{/if}
 						<span class="mt-0.5 block truncate text-[12px] font-medium text-stone-500 dark:text-stone-400">
 							{describe(pkg)}
 						</span>

@@ -66,6 +66,7 @@ async function mapPublishedDecks(
 		out.push({
 			quizId: `deck:${d.id}`,
 			title: d.title,
+			description: d.description ?? '',
 			sectionSlug: '',
 			lessonId: '',
 			lessonTitle: d.title,
@@ -144,6 +145,7 @@ export async function listPublishedDecks(
 		const res = await db
 			.prepare(
 				`SELECT d.id AS id, d.title AS title,
+					COALESCE(d.description, '') AS description,
 					COALESCE(d.kind, 'cards') AS kind,
 					COALESCE(d.card_kind, 'word') AS cardKind,
 					COALESCE(s.title, 'Saját') AS subjectTitle,
@@ -166,6 +168,7 @@ export async function listPublishedDecks(
 			const retry = await db
 				.prepare(
 					`SELECT d.id AS id, d.title AS title,
+						COALESCE(d.description, '') AS description,
 						COALESCE(d.kind, 'cards') AS kind,
 						COALESCE(d.card_kind, 'word') AS cardKind,
 						COALESCE(s.title, 'Saját') AS subjectTitle,
@@ -212,6 +215,7 @@ export async function listPublishedDecksForLesson(
 			? `d.lesson_id = ? OR d.id IN (${extraIds.map(() => '?').join(', ')})`
 			: `d.lesson_id = ?`;
 		const selectList = `d.id AS id, d.title AS title,
+					COALESCE(d.description, '') AS description,
 					COALESCE(d.kind, 'cards') AS kind,
 					COALESCE(d.card_kind, 'word') AS cardKind,
 					COALESCE(s.title, 'Saját') AS subjectTitle,
@@ -261,6 +265,7 @@ export async function getPublishedDeckPackage(
 	const db = resolveDb(dbOrEvent);
 	try {
 		const selectOne = `d.id AS id, d.title AS title,
+					COALESCE(d.description, '') AS description,
 					COALESCE(d.kind, 'cards') AS kind,
 					COALESCE(d.card_kind, 'word') AS cardKind,
 					COALESCE(s.title, 'Saját') AS subjectTitle,

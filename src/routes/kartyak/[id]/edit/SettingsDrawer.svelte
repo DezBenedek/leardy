@@ -11,6 +11,7 @@
 		loading: boolean;
 		loadError: string | null;
 		title: string;
+		description: string;
 		subjectTitle: string;
 		levelTitle: string;
 		levelLabel: string;
@@ -30,6 +31,7 @@
 		loading,
 		loadError,
 		title = $bindable(),
+		description = $bindable(),
 		subjectTitle,
 		levelTitle,
 		levelLabel,
@@ -55,6 +57,17 @@
 				maxlength={80}
 				class="mt-1.5 {inputCls}"
 			/>
+		</label>
+		<label class="mt-3 block text-[13px] font-semibold text-ink-900 dark:text-white" for="deck-description">
+			Leírás
+			<textarea
+				id="deck-description"
+				bind:value={description}
+				placeholder="Pl. Alap szavak utazáshoz, 1. lecke szóanyaga."
+				maxlength={500}
+				rows={3}
+				class="mt-1.5 {inputCls} resize-none"
+			></textarea>
 		</label>
 		<div class="mt-4 grid gap-2">
 			<button type="button" onclick={onPickSubject} class={pickRowBtn}>

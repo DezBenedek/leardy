@@ -28,6 +28,7 @@ export async function listUserDecks(
 	const decksRes = await db
 		.prepare(
 			`SELECT d.id AS id, d.title AS title,
+				COALESCE(d.description, '') AS description,
 				COALESCE(d.kind, 'cards') AS kind,
 				COALESCE(d.card_kind, 'word') AS cardKind,
 				COALESCE(s.title, 'Saját') AS subjectTitle,
@@ -50,6 +51,7 @@ export async function listUserDecks(
 		.all<{
 			id: string;
 			title: string;
+			description: string;
 			kind: string;
 			cardKind: string;
 			subjectTitle: string;
@@ -101,6 +103,7 @@ export async function listUserDecks(
 		return {
 			quizId: `deck:${d.id}`,
 			title: d.title,
+			description: d.description ?? '',
 			sectionSlug: '',
 			lessonId: '',
 			lessonTitle: d.title,
@@ -147,6 +150,7 @@ export async function listDecksForLesson(
 	const decksRes = await db
 		.prepare(
 			`SELECT d.id AS id, d.title AS title,
+				COALESCE(d.description, '') AS description,
 				COALESCE(d.kind, 'cards') AS kind,
 				COALESCE(d.card_kind, 'word') AS cardKind,
 				COALESCE(s.title, 'Saját') AS subjectTitle,
@@ -173,6 +177,7 @@ export async function listDecksForLesson(
 		.all<{
 			id: string;
 			title: string;
+			description: string;
 			kind: string;
 			cardKind: string;
 			subjectTitle: string;
@@ -223,6 +228,7 @@ export async function listDecksForLesson(
 		return {
 			quizId: `deck:${d.id}`,
 			title: d.title,
+			description: d.description ?? '',
 			sectionSlug: '',
 			lessonId: '',
 			lessonTitle: d.title,
@@ -257,6 +263,7 @@ export async function getUserDeckPackage(
 	const deck = await db
 		.prepare(
 			`SELECT d.id AS id, d.title AS title,
+				COALESCE(d.description, '') AS description,
 				COALESCE(d.kind, 'cards') AS kind,
 				COALESCE(d.card_kind, 'word') AS cardKind,
 				COALESCE(s.title, 'Saját') AS subjectTitle,
@@ -278,6 +285,7 @@ export async function getUserDeckPackage(
 		.first<{
 			id: string;
 			title: string;
+			description: string;
 			kind: string;
 			cardKind: string;
 			subjectTitle: string;
@@ -320,6 +328,7 @@ export async function getUserDeckPackage(
 	return {
 		quizId: `deck:${deck.id}`,
 		title: deck.title,
+		description: deck.description ?? '',
 		sectionSlug: '',
 		lessonId: '',
 		lessonTitle: deck.title,

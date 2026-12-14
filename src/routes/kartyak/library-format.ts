@@ -21,7 +21,7 @@ export function loadLibSort(): string {
 export function pkgHaystack(p: Package): string {
 	const attached = (p.attachedLessons ?? []).map((a) => a.title).join(' ');
 	return normHu(
-		[p.title, p.subjectTitle, p.levelTitle, p.attachedLessonTitle, attached, p.lessonTitle, p.materialTitle]
+		[p.title, p.description, p.subjectTitle, p.levelTitle, p.attachedLessonTitle, attached, p.lessonTitle, p.materialTitle]
 			.filter(Boolean)
 			.join(' ')
 	);

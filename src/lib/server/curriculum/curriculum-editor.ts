@@ -174,6 +174,7 @@ async function ensureLessonDeckColumns(db: D1Database): Promise<void> {
 	for (const ddl of [
 		`ALTER TABLE decks ADD COLUMN is_lesson INTEGER NOT NULL DEFAULT 0`,
 		`ALTER TABLE decks ADD COLUMN created_by TEXT REFERENCES users(id) ON DELETE SET NULL`,
+		`ALTER TABLE decks ADD COLUMN description TEXT NOT NULL DEFAULT ''`,
 		`ALTER TABLE deck_lessons ADD COLUMN sort INTEGER NOT NULL DEFAULT 0`
 	]) {
 		try {

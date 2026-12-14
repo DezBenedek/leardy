@@ -29,6 +29,7 @@ export const POST: RequestHandler = async (event) => {
 	if (((user.muted_until ?? 0) > Date.now()) && user.role !== 'admin' && user.role !== 'developer' && !user.is_admin) return json({ error: 'A fiókod ideiglenesen némítva van, ezért most nem módosíthatsz.' }, { status: 403 });
 	let body: {
 		title?: string;
+		description?: string;
 		kind?: string;
 		cardKind?: string;
 		subjectId?: string;
@@ -45,6 +46,7 @@ export const POST: RequestHandler = async (event) => {
 		return json({ error: 'Hibás kérés.' }, { status: 400 });
 	}
 	const title = body.title?.trim() ?? '';
+	const description = String(body.description ?? '').trim().slice(0, 500);
 	const kind = 'cards';
 	const cards = (body.cards ?? [])
 		.map((c) => ({ front: c.front?.trim() ?? '', back: c.back?.trim() ?? '' }))
@@ -83,13 +85,14 @@ export const POST: RequestHandler = async (event) => {
 		const batch: D1PreparedStatement[] = [
 			db
 				.prepare(
-					`INSERT INTO decks (id, user_id, title, kind, card_kind, subject_id, level_id, material_id, lesson_id, is_public, is_lesson, created_by, created_at)
-					 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)`
+					`INSERT INTO decks (id, user_id, title, description, kind, card_kind, subject_id, level_id, material_id, lesson_id, is_public, is_lesson, created_by, created_at)
+					 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)`
 				)
 				.bind(
 					deckId,
 					user.id,
 					title,
+					description,
 					kind,
 					cardKind,
 					body.subjectId || null,

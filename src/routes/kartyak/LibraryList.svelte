@@ -58,6 +58,11 @@
 						<span class="font-display block line-clamp-2 text-[15px] leading-snug font-extrabold text-ink-900 dark:text-white">
 							{pkg.title}
 						</span>
+						{#if pkg.description?.trim()}
+							<span class="mt-0.5 block line-clamp-2 text-[12px] leading-snug font-medium text-stone-500 dark:text-stone-400">
+								{pkg.description.trim()}
+							</span>
+						{/if}
 						<span class="mt-0.5 block truncate text-[12px] font-medium text-stone-500 dark:text-stone-400">
 							{describe(pkg)}
 						</span>
