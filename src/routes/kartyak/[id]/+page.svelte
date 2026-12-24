@@ -6,8 +6,10 @@
 	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
 	import { untrack } from 'svelte';
-	import { ArrowLeft, ArrowLeftRight, BookOpen, Check, ChevronDown, Layers, Pencil, Plus, Trash2 } from '@lucide/svelte';
+	import { ArrowLeft, ArrowLeftRight, BookOpen, Check, ChevronDown, Layers, Mic, Pencil, Plus, Trash2 } from '@lucide/svelte';
 	import QuizModal from '$lib/components/QuizModal.svelte';
+	import PronunciationModal from '$lib/components/pronunciation/PronunciationModal.svelte';
+	import { phonemeLangForSpeechLang } from '$lib/pronunciation/piper-voices';
 	import PracticeModeSheet from '$lib/components/PracticeModeSheet.svelte';
 	import MultiModePractice from '$lib/components/word-practice/MultiModePractice.svelte';
 	import type { Package, QuizQuestion } from '$lib/curriculum/curriculum';
@@ -117,6 +119,17 @@
 	beforeNavigate(() => { void reviews.flush(); });
 
 	let practiceOpen = $state(false);
+	// Idegen nyelvű szóra koppintva felugró kiejtésgyakorló (angol, német, olasz csomagoknál).
+	let pronOpen = $state(false);
+	let pronWord = $state('');
+	let phonemeLang = $derived(
+		pkg ? phonemeLangForSpeechLang(speechLangForSubject(pkg.subjectTitle, pkg.subjectId)) : null
+	);
+	function openPronunciation(text: string) {
+		if (!phonemeLang) return;
+		pronWord = text;
+		pronOpen = true;
+	}
 	let practiceMode = $state<PracticeModeId>(loadPracticeMode());
 	let modeSheetOpen = $state(false);
 	let cardsSwapped = $state(false);
@@ -473,9 +486,22 @@
 									title={LEVEL_LABEL[lv]}
 									aria-label={LEVEL_LABEL[lv]}
 								></span>
-								<span class="min-w-0 flex-1 text-[14px] font-bold break-words text-ink-900 dark:text-white">
-									{q.question_text}
-								</span>
+								{#if phonemeLang}
+									<button
+										type="button"
+										onclick={() => openPronunciation(q.question_text)}
+										title="Kiejtés gyakorlása"
+										aria-label="{q.question_text}: kiejtés gyakorlása"
+										class="inline-flex min-w-0 flex-1 items-center gap-1.5 text-left text-[14px] font-bold break-words text-ink-900 transition hover:text-brand-600 active:scale-[0.99] dark:text-white dark:hover:text-brand-300"
+									>
+										<span class="min-w-0">{q.question_text}</span>
+										<Mic size={13} class="shrink-0 text-stone-400 dark:text-stone-500" aria-hidden="true" />
+									</button>
+								{:else}
+									<span class="min-w-0 flex-1 text-[14px] font-bold break-words text-ink-900 dark:text-white">
+										{q.question_text}
+									</span>
+								{/if}
 								<span class="w-px shrink-0 self-stretch bg-stone-200 dark:bg-white/10" aria-hidden="true"></span>
 								<span class="min-w-0 flex-1 text-[14px] font-medium break-words text-stone-500 dark:text-stone-300">
 									{q.correct_answer}
@@ -573,3 +599,12 @@
 		onClose={() => (modeSheetOpen = false)}
 	/>
 </div>
+
+{#if phonemeLang}
+	<PronunciationModal
+		open={pronOpen}
+		word={pronWord}
+		lang={phonemeLang}
+		onClose={() => (pronOpen = false)}
+	/>
+{/if}
