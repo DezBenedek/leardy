@@ -21,6 +21,19 @@ export class CardReviewSession {
 		this.timer = setTimeout(() => void this.flush(), 600);
 	}
 
+	/** Utolsó még el nem küldött értékelés visszavonása, vagy állapot visszaállítása. */
+	undo(key: string, previous?: Partial<SM2Mark>) {
+		const idx = this.pending.findLastIndex((entry) => entry.key === key);
+		if (idx >= 0) this.pending.splice(idx, 1);
+		if (previous) {
+			this.progress = { ...this.progress, [key]: previous };
+		} else {
+			const next = { ...this.progress };
+			delete next[key];
+			this.progress = next;
+		}
+	}
+
 	flush(): Promise<boolean> {
 		clearTimeout(this.timer);
 		if (this.request) return this.request;

@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
 	import { browser } from '$app/environment';
-	import { Check, Lightbulb, RotateCcw, X } from '@lucide/svelte';
+	import { Check, Lightbulb, RotateCcw, Undo2, Volume2, X } from '@lucide/svelte';
 	import type { QuizQuestion } from '$lib/curriculum/curriculum';
 	import type { SM2Mark } from '$lib/deck/sm2';
 	import { buildDailyWordQueue, buildWordQueue, gradeSM2, todayDay } from '$lib/deck/sm2';
@@ -16,6 +16,7 @@
 		questions: QuizQuestion[];
 		progress?: Record<string, Partial<SM2Mark> | undefined>;
 		onMark?: (id: string, known: boolean) => void;
+		onUndo?: (id: string, previous: Partial<SM2Mark> | undefined) => void;
 		onDone?: (score: number, total: number) => void;
 		swapped?: boolean;
 		recentPackIds?: string[];
@@ -26,19 +27,23 @@
 		embedded?: boolean;
 		/** Egyedi csomagból indítva: azonnal az összes kártya jön, nem csak az esedékes. */
 		includeAll?: boolean;
+		/** TTS kiejtési nyelv (pl. en-GB, de-DE, it-IT, hu-HU). */
+		speechLang?: string;
 	}
 
 	let {
 		questions,
 		progress = {},
 		onMark,
+		onUndo,
 		onDone,
 		swapped = false,
 		recentPackIds = [],
 		cardToPack = {},
 		packOrder = [],
 		embedded = false,
-		includeAll = false
+		includeAll = false,
+		speechLang = ''
 	}: Props = $props();
 
 	const SWIPE_AT = 110;
@@ -54,7 +59,19 @@
 	let ready = $state(false);
 	let questionIds = $derived(questions.map((q) => q.id).join('\n'));
 
-	let queue = $state<{ q: QuizQuestion }[]>([]);
+	interface UndoEntry {
+		idx: number;
+		cardId: string;
+		prevOutcome: boolean | undefined;
+		hadOutcome: boolean;
+		prevProgress: Partial<SM2Mark> | undefined;
+		requeued: boolean;
+		prevRepeat: number;
+		queueLenBefore: number;
+	}
+	let undoStack = $state<UndoEntry[]>([]);
+	let canSpeak = $derived(browser && typeof window.speechSynthesis !== 'undefined' && !!speechLang);
+	let queue = $state<{ q: QuizQuestion; isNew?: boolean }[]>([]);
 	let idx = $state(0);
 	let revealed = $state(false);
 	let known = $derived(Object.values(outcomes).filter(Boolean).length);
@@ -89,10 +106,11 @@
 			? buildWordQueue(pool, sessionProgress, { ...options, includeFuture: true })
 			: buildDailyWordQueue(pool, sessionProgress, options);
 		reviewRound = q.length > 0 && q.every((e) => e.meta.isFuture);
-		queue = q.map((e) => ({ q: e.item }));
+		queue = q.map((e) => ({ q: e.item, isNew: e.meta.isNew }));
 		idx = 0;
 		revealed = false;
 		outcomes = {};
+		undoStack = [];
 		notified = false;
 		repeats = {};
 		ready = true;
@@ -160,9 +178,28 @@
 		clearTimeout(exitTimer);
 		dragging = false;
 		today = todayDay();
-		const next = gradeSM2(sessionProgress[card.q.id], knew, today);
+		const prevProgress = sessionProgress[card.q.id];
+		const hadOutcome = card.q.id in outcomes;
+		const prevOutcome = outcomes[card.q.id];
+		const prevRepeat = repeats[card.q.id] ?? 0;
+		const queueLenBefore = queue.length;
+		const next = gradeSM2(prevProgress, knew, today);
 		sessionProgress = { ...sessionProgress, [card.q.id]: next };
 		outcomes = { ...outcomes, [card.q.id]: knew };
+		const willRequeue = !knew && prevRepeat < REPEAT_MAX;
+		undoStack = [
+			...undoStack.slice(-14),
+			{
+				idx,
+				cardId: card.q.id,
+				prevOutcome,
+				hadOutcome,
+				prevProgress,
+				requeued: willRequeue,
+				prevRepeat,
+				queueLenBefore
+			}
+		];
 		onMark?.(card.q.id, knew);
 		exitDir = dir;
 		dragX = dir * 700;
@@ -173,6 +210,46 @@
 			revealed = false;
 			showInstant();
 		}, 260);
+	}
+
+	function undoLast() {
+		if (exitDir !== 0 || undoStack.length === 0) return;
+		clearTimeout(exitTimer);
+		const last = undoStack[undoStack.length - 1];
+		undoStack = undoStack.slice(0, -1);
+		if (last.requeued && queue.length > last.queueLenBefore) {
+			const targetPos = Math.min(last.idx + REPEAT_GAP, last.queueLenBefore);
+			if (queue[targetPos]?.q.id === last.cardId) {
+				queue = [...queue.slice(0, targetPos), ...queue.slice(targetPos + 1)];
+			}
+		}
+		repeats[last.cardId] = last.prevRepeat;
+		if (last.hadOutcome) {
+			outcomes = { ...outcomes, [last.cardId]: last.prevOutcome ?? false };
+		} else {
+			const nextOutcomes = { ...outcomes };
+			delete nextOutcomes[last.cardId];
+			outcomes = nextOutcomes;
+		}
+		sessionProgress = { ...sessionProgress, [last.cardId]: last.prevProgress };
+		onUndo?.(last.cardId, last.prevProgress);
+		idx = last.idx;
+		revealed = true;
+		showInstant();
+	}
+
+	function speakText(text: string, e: Event) {
+		e.stopPropagation();
+		if (!canSpeak || !text.trim()) return;
+		try {
+			window.speechSynthesis.cancel();
+			const utter = new SpeechSynthesisUtterance(text.trim());
+			utter.lang = speechLang;
+			utter.rate = 0.95;
+			window.speechSynthesis.speak(utter);
+		} catch {
+			// TTS nem támogatott
+		}
 	}
 
 	function onDown(e: PointerEvent) {
@@ -280,6 +357,11 @@
 	let backText = $derived(current ? (swapped ? current.q.question_text : current.q.correct_answer) : '');
 	let frontSize = $derived(swapped ? aSize : qSize);
 	let backSize = $derived(swapped ? qSize : aSize);
+	let nextKnownDays = $derived.by(() => {
+		if (!current) return 1;
+		return gradeSM2(sessionProgress[current.q.id], true, today).intervalDays;
+	});
+	let nextKnownLabel = $derived(nextKnownDays <= 1 ? '1 nap' : `${nextKnownDays} nap`);
 	let flipCls = $derived(
 		suppressAnim
 			? 'relative h-full transition-none [transform-style:preserve-3d]'
@@ -363,6 +445,23 @@
 											: 'border-stone-200 dark:border-white/10'
 								]}
 							>
+								<div class="pointer-events-none absolute inset-x-4 top-3.5 flex items-center justify-between gap-2">
+									<span class="rounded-full bg-stone-100 px-2.5 py-0.5 text-[11px] font-bold text-stone-500 dark:bg-white/10 dark:text-stone-400">
+										{current.isNew ? 'Új' : reviewRound ? 'Átismétlés' : 'Ismétlés'}
+									</span>
+									{#if canSpeak && !swapped}
+										<button
+											type="button"
+											onclick={(e) => speakText(frontText, e)}
+											onpointerdown={(e) => e.stopPropagation()}
+											onpointerup={(e) => e.stopPropagation()}
+											aria-label="Kiejtés meghallgatása"
+											class="pointer-events-auto grid size-8 place-items-center rounded-full bg-stone-100 text-stone-500 transition hover:bg-stone-200 hover:text-ink-900 active:scale-95 dark:bg-white/10 dark:text-stone-300 dark:hover:bg-white/15"
+										>
+											<Volume2 size={16} aria-hidden="true" />
+										</button>
+									{/if}
+								</div>
 								<p class="text-[11px] font-bold tracking-widest text-stone-400 uppercase dark:text-stone-500">
 									{frontLabel}
 								</p>
@@ -407,6 +506,18 @@
 											: ''
 								]}
 							>
+								{#if canSpeak && swapped}
+									<button
+										type="button"
+										onclick={(e) => speakText(backText, e)}
+										onpointerdown={(e) => e.stopPropagation()}
+										onpointerup={(e) => e.stopPropagation()}
+										aria-label="Kiejtés meghallgatása"
+										class="absolute top-3.5 right-4 grid size-8 place-items-center rounded-full bg-white/15 text-white transition hover:bg-white/25 active:scale-95"
+									>
+										<Volume2 size={16} aria-hidden="true" />
+									</button>
+								{/if}
 								<p class="text-[11px] font-bold tracking-widest text-white/60 uppercase">{backLabel}</p>
 								<p
 									class="max-h-full overflow-y-auto leading-snug font-extrabold text-balance text-white"
@@ -441,25 +552,66 @@
 			</div>
 		</div>
 
-		<div class={['grid grid-cols-2 gap-2 pt-3', embedded ? '' : 'pb-24']}>
-			<button
-				type="button"
-				disabled={exitDir !== 0}
-				onclick={() => grade(false, -1)}
-				class="inline-flex min-h-[52px] items-center justify-center gap-2 rounded-2xl bg-red-500 px-4 py-3 text-[16px] font-extrabold text-white transition hover:bg-red-600 active:scale-[0.98]"
-				aria-label="Nem tudom"
-			>
-				<X size={20} strokeWidth={3} aria-hidden="true" /> Nem tudom
-			</button>
-			<button
-				type="button"
-				disabled={exitDir !== 0}
-				onclick={() => grade(true, 1)}
-				class="inline-flex min-h-[52px] items-center justify-center gap-2 rounded-2xl bg-emerald-500 px-4 py-3 text-[16px] font-extrabold text-white transition hover:bg-emerald-600 active:scale-[0.98]"
-				aria-label="Tudom"
-			>
-				<Check size={20} strokeWidth={3} aria-hidden="true" /> Tudom
-			</button>
+		<div class={['pt-3', embedded ? '' : 'pb-24']}>
+			{#if !revealed}
+				<div class="flex items-center gap-2">
+					{#if undoStack.length > 0}
+						<button
+							type="button"
+							onclick={undoLast}
+							aria-label="Előző kártya visszavonása"
+							title="Visszavonás"
+							class="grid min-h-[52px] w-[52px] shrink-0 place-items-center rounded-2xl border border-stone-200 bg-white text-stone-500 transition hover:bg-stone-50 hover:text-ink-900 active:scale-[0.97] dark:border-white/10 dark:bg-stone-900 dark:text-stone-300 dark:hover:bg-white/5"
+						>
+							<Undo2 size={20} aria-hidden="true" />
+						</button>
+					{/if}
+					<button
+						type="button"
+						disabled={exitDir !== 0}
+						onclick={() => (revealed = true)}
+						class="inline-flex min-h-[52px] flex-1 items-center justify-center gap-2 rounded-2xl bg-brand-600 px-4 py-3 text-[16px] font-extrabold text-white transition hover:bg-brand-700 active:scale-[0.98] dark:bg-brand-500 dark:hover:bg-brand-400"
+					>
+						Válasz mutatása
+					</button>
+				</div>
+			{:else}
+				<div class="flex items-center gap-2">
+					{#if undoStack.length > 0}
+						<button
+							type="button"
+							onclick={undoLast}
+							aria-label="Előző kártya visszavonása"
+							title="Visszavonás"
+							class="grid min-h-[52px] w-[52px] shrink-0 place-items-center rounded-2xl border border-stone-200 bg-white text-stone-500 transition hover:bg-stone-50 hover:text-ink-900 active:scale-[0.97] dark:border-white/10 dark:bg-stone-900 dark:text-stone-300 dark:hover:bg-white/5"
+						>
+							<Undo2 size={20} aria-hidden="true" />
+						</button>
+					{/if}
+					<button
+						type="button"
+						disabled={exitDir !== 0}
+						onclick={() => grade(false, -1)}
+						class="inline-flex min-h-[52px] flex-1 items-center justify-center gap-1.5 rounded-2xl bg-red-500 px-3 py-2.5 text-[15px] font-extrabold text-white transition hover:bg-red-600 active:scale-[0.98]"
+						aria-label="Nem tudom"
+					>
+						<X size={19} strokeWidth={3} aria-hidden="true" />
+						<span>Nem tudtam</span>
+					</button>
+					<button
+						type="button"
+						disabled={exitDir !== 0}
+						onclick={() => grade(true, 1)}
+						class="inline-flex min-h-[52px] flex-1 flex-col items-center justify-center rounded-2xl bg-emerald-500 px-3 py-1.5 leading-tight text-white transition hover:bg-emerald-600 active:scale-[0.98]"
+						aria-label="Tudtam"
+					>
+						<span class="inline-flex items-center gap-1.5 text-[15px] font-extrabold">
+							<Check size={19} strokeWidth={3} aria-hidden="true" /> Tudtam
+						</span>
+						<span class="text-[11px] font-semibold text-white/80">{nextKnownLabel} múlva</span>
+					</button>
+				</div>
+			{/if}
 		</div>
 	</div>
 {/if}
