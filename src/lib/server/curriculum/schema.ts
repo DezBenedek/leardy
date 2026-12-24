@@ -169,6 +169,24 @@ async function ensureCurriculumSchemaOnce(db: D1Database): Promise<void> {
 				PRIMARY KEY (user_id, quiz_id)
 			)`
 		),
+		db.prepare(
+			`CREATE TABLE IF NOT EXISTS collections (
+				id TEXT PRIMARY KEY,
+				user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+				title TEXT NOT NULL,
+				sort INTEGER NOT NULL DEFAULT 0,
+				created_at INTEGER NOT NULL
+			)`
+		),
+		db.prepare(
+			`CREATE TABLE IF NOT EXISTS collection_items (
+				collection_id TEXT NOT NULL REFERENCES collections(id) ON DELETE CASCADE,
+				user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+				item_key TEXT NOT NULL,
+				added_at INTEGER NOT NULL,
+				PRIMARY KEY (collection_id, item_key)
+			)`
+		),
 		db.prepare(`CREATE TABLE IF NOT EXISTS level_settings (
 			level_id TEXT PRIMARY KEY REFERENCES levels(id) ON DELETE CASCADE,
 			owner_id TEXT REFERENCES users(id) ON DELETE SET NULL,
@@ -197,6 +215,9 @@ async function ensureCurriculumSchemaOnce(db: D1Database): Promise<void> {
 		db.prepare(`CREATE INDEX IF NOT EXISTS idx_card_progress_user ON card_progress(user_id)`),
 		db.prepare(`CREATE INDEX IF NOT EXISTS idx_card_progress_due ON card_progress(user_id, due_day)`),
 		db.prepare(`CREATE INDEX IF NOT EXISTS idx_library_user ON library(user_id)`),
+		db.prepare(`CREATE INDEX IF NOT EXISTS idx_collections_user ON collections(user_id, sort, created_at)`),
+		db.prepare(`CREATE INDEX IF NOT EXISTS idx_collection_items_user ON collection_items(user_id, collection_id)`),
+		db.prepare(`CREATE INDEX IF NOT EXISTS idx_collection_items_key ON collection_items(user_id, item_key)`),
 		db.prepare(`CREATE INDEX IF NOT EXISTS idx_deck_lessons_deck ON deck_lessons(deck_id)`),
 		db.prepare(`CREATE INDEX IF NOT EXISTS idx_deck_lessons_lesson ON deck_lessons(lesson_id)`),
 		db.prepare(`CREATE INDEX IF NOT EXISTS idx_pack_lessons_pack ON lesson_card_pack_lessons(pack_id)`),

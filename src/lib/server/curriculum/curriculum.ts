@@ -8,4 +8,5 @@ export * from './official-packs';
 export * from './user-decks';
 export * from './published-decks';
 export * from './card-progress';
+export * from './collections';
 export type { DbOrEvent } from './shared';

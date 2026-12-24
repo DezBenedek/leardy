@@ -303,6 +303,11 @@ export const DELETE: RequestHandler = async (event) => {
 		} catch {
 			// a könyvtár best-effort takarítása
 		}
+		try {
+			await db.prepare(`DELETE FROM collection_items WHERE item_key = ?`).bind(`deck:${g.deckId}`).run();
+		} catch {
+			// gyűjtemény-kapcsolatok best-effort takarítása
+		}
 		return json({ ok: true });
 	} catch (e) {
 		return json(

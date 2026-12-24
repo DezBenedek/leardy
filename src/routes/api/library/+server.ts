@@ -141,6 +141,14 @@ export const DELETE: RequestHandler = async (event) => {
 				.prepare(`DELETE FROM library WHERE user_id = ? AND quiz_id = ?`)
 				.bind(user.id, quizId)
 				.run();
+			try {
+				await db
+					.prepare(`DELETE FROM collection_items WHERE user_id = ? AND item_key = ?`)
+					.bind(user.id, quizId)
+					.run();
+			} catch {
+				// gyűjtemény-kapcsolatok best-effort takarítása
+			}
 			return json({ ok: true });
 		}
 		// Nincs ensure: a sémát a migrációk biztosítják.
@@ -148,6 +156,14 @@ export const DELETE: RequestHandler = async (event) => {
 			.prepare(`DELETE FROM library WHERE user_id = ? AND quiz_id = ?`)
 			.bind(user.id, quizId)
 			.run();
+		try {
+			await db
+				.prepare(`DELETE FROM collection_items WHERE user_id = ? AND item_key = ?`)
+				.bind(user.id, quizId)
+				.run();
+		} catch {
+			// gyűjtemény-kapcsolatok best-effort takarítása
+		}
 		return json({ ok: true });
 	} catch (e) {
 		return json({ error: e instanceof Error ? e.message : 'Nem sikerült törölni.' }, { status: 500 });
