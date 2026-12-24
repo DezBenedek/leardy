@@ -553,7 +553,8 @@
 		canClose={() => canClose}
 	>
 		<div class="flex h-[min(520px,68dvh)] flex-col">
-			<div class="min-h-0 flex-1 overflow-y-auto text-center" aria-live="polite">
+			<div class="flex min-h-0 flex-1 flex-col overflow-y-auto text-center" aria-live="polite">
+				<div class="m-auto w-full">
 					{#if result && segmentDetails.length > 0}
 						<p class="font-display flex flex-wrap items-baseline justify-center text-[32px] leading-tight font-extrabold tracking-tight sm:text-[36px]">
 							{#each segmentDetails as seg (`${seg.index}-${seg.text}`)}
@@ -752,6 +753,7 @@
 							{/if}
 						</div>
 					{/if}
+				</div>
 			</div>
 
 			<div class="flex shrink-0 flex-col items-center pt-3">
