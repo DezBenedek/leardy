@@ -37,6 +37,53 @@
 	let ready = $derived(!loading && coachReady);
 	let canClose = $derived(!scoring);
 
+	// A cél szó (target) szótagjai a hangsúlyjelöléssel: a motor minden szótaghoz megadja,
+	// hogy a főhangsúly rajta van-e (stress: 1), így felvétel előtt is ki tudjuk írni.
+	let targetSyllables = $derived(wordCheck?.target.words[0]?.syllables ?? []);
+	let stressedSyllableIndex = $derived(targetSyllables.findIndex((s) => s.stress === 1));
+
+	function syllableIpa(s: { phones: Array<{ ipa: string }> }): string {
+		return s.phones.map((p) => p.ipa).join('');
+	}
+
+	// IPA-előnézet a szokásos hangsúlyjelöléssel: ˈ a főhangsúlyos szótag előtt, · a szótaghatároknál.
+	let ipaWithStress = $derived.by(() => {
+		if (targetSyllables.length === 0) return wordCheck?.ipaPreview ?? null;
+		const parts = targetSyllables
+			.map((s) => {
+				const mark = s.stress === 1 ? 'ˈ' : s.stress === 2 ? 'ˌ' : '';
+				return `${mark}${syllableIpa(s)}`;
+			})
+			.filter(Boolean);
+		return parts.length > 0 ? parts.join('·') : (wordCheck?.ipaPreview ?? null);
+	});
+
+	// A hangsúly-tippet külön, dedikáltan mutatjuk, ezért a sima tipplistából kiszűrjük.
+	let visibleTips = $derived.by<string[]>(() => {
+		const r = result;
+		return r ? r.tips.filter((t) => t !== r.stress.tipHu) : [];
+	});
+
+	// Szótag-erősség a felvételből (RMS-arány, százalékos sávszélességgé alakítva):
+	// a várt hangsúlyos szótaghoz képest mutatja, melyik szótagot nyomtuk meg erősebben.
+	let syllableLevels = $derived.by<number[]>(() => {
+		if (!result || !lastAudio || result.stress.syllables.length < 2) return [];
+		const audio = lastAudio;
+		const sampleRate = 16000;
+		const dbs = result.stress.syllables.map((s) => {
+			const i0 = Math.max(0, Math.floor(s.start * sampleRate));
+			const i1 = Math.min(audio.length, Math.floor(s.end * sampleRate));
+			if (i1 - i0 < 320) return -90;
+			let sumSq = 0;
+			for (let i = i0; i < i1; i++) sumSq += audio[i] * audio[i];
+			const rms = Math.sqrt(sumSq / (i1 - i0) + 1e-12);
+			return 20 * Math.log10(rms + 1e-9);
+		});
+		const maxDb = Math.max(...dbs);
+		if (maxDb <= -80) return dbs.map(() => 0);
+		return dbs.map((db) => Math.max(8, Math.round(Math.pow(10, (db - maxDb) / 20) * 100)));
+	});
+
 	function colorClass(color: ScoreColor): string {
 		if (color === 'green') return 'text-emerald-600 dark:text-emerald-400';
 		if (color === 'yellow') return 'text-amber-600 dark:text-amber-400';
@@ -261,10 +308,26 @@
 						</p>
 					{/if}
 
-					{#if wordCheck?.ipaPreview}
+					{#if ipaWithStress}
 						<p class="mt-1 text-[14px] font-medium text-stone-400 dark:text-stone-500">
-							/{wordCheck.ipaPreview}/
+							/{ipaWithStress}/
 						</p>
+					{/if}
+
+					{#if !result && targetSyllables.length >= 2 && stressedSyllableIndex >= 0}
+						<div class="mt-3">
+							<p class="text-[15px] font-semibold text-stone-500 dark:text-stone-400">
+								{#each targetSyllables as syl, i (i)}
+									{#if i > 0}<span class="text-stone-300 dark:text-stone-600">·</span>{/if}
+									<span class={syl.stress === 1 ? 'font-extrabold text-brand-600 dark:text-brand-400' : ''}>
+										{#if syl.stress === 1}ˈ{:else if syl.stress === 2}ˌ{/if}{syllableIpa(syl)}
+									</span>
+								{/each}
+							</p>
+							<p class="mt-1 text-[11px] font-semibold text-stone-400 dark:text-stone-500">
+								A hangsúly a {stressedSyllableIndex + 1}. szótagra esik
+							</p>
+						</div>
 					{/if}
 
 					<div class="mt-3 flex flex-wrap items-center justify-center gap-2">
@@ -314,14 +377,90 @@
 					{/if}
 
 					{#if result}
-						<div class="mt-4">
+						<div class="mt-4 flex flex-wrap items-center justify-center gap-2">
 							<span class={['inline-flex items-center rounded-full px-3.5 py-1 text-[14px] font-extrabold tabular-nums', scoreBadgeClass(result.color)]}>
 								{Math.round(result.overallScore * 100)}%
 							</span>
+							{#if result.stress.prob !== null}
+								<span
+									class={[
+										'inline-flex items-center rounded-full px-3 py-1 text-[12px] font-bold tabular-nums',
+										result.stress.issue
+											? 'bg-red-500/15 text-red-700 dark:text-red-300'
+											: 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+									]}
+									title="Szóhangsúly"
+								>
+									Hangsúly: {Math.round(result.stress.prob * 100)}%{result.stress.issue ? ' (elcsúszott)' : ''}
+								</span>
+							{/if}
 						</div>
-						{#if result.tips.length > 0}
+
+						{#if result.stress.syllables.length >= 2}
+							<div class="mt-3 rounded-xl bg-stone-50 px-3 py-2.5 text-left dark:bg-white/5">
+								<p class="text-[10px] font-extrabold tracking-wider text-stone-400 uppercase dark:text-stone-500">
+									Szótagok hangsúlya
+								</p>
+								<ul class="mt-1.5 space-y-1.5">
+									{#each result.stress.syllables as syl, i (i)}
+										{@const expected = syl.stressExpected === 1}
+										{@const heardWrong =
+											result.stress.issue &&
+											result.stress.heardStressedIndex === i &&
+											result.stress.expectedStressedIndex !== i}
+										<li class="flex items-center gap-2 text-[12px]">
+											<span
+												class={[
+													'min-w-0 truncate',
+													expected ? 'font-extrabold text-ink-900 dark:text-white' : 'font-medium text-stone-500 dark:text-stone-400',
+													heardWrong ? 'text-red-600 dark:text-red-400' : ''
+												]}
+											>
+												{#if expected}ˈ{/if}{syl.text || (targetSyllables[i] ? syllableIpa(targetSyllables[i]) : `${i + 1}. szótag`)}
+											</span>
+											{#if expected && !heardWrong}
+												<span class="shrink-0 rounded-full bg-brand-500/15 px-1.5 py-0.5 text-[9px] font-extrabold text-brand-700 dark:text-brand-300">
+													várt hangsúly
+												</span>
+											{/if}
+											{#if heardWrong}
+												<span class="shrink-0 rounded-full bg-red-500/15 px-1.5 py-0.5 text-[9px] font-extrabold text-red-700 dark:text-red-300">
+													így nyomtad meg
+												</span>
+											{/if}
+											<span class="ml-auto flex shrink-0 items-center gap-1.5">
+												{#if syl.stressProb !== null}
+													<span class="font-bold text-stone-500 tabular-nums dark:text-stone-400">
+														{Math.round(syl.stressProb * 100)}%
+													</span>
+												{:else if syllableLevels[i] !== undefined}
+													<span
+														class="block h-1.5 overflow-hidden rounded-full bg-stone-200 dark:bg-white/10"
+														style="width: 3.5rem"
+														title="Szótag erőssége"
+													>
+														<span
+															class={['block h-full rounded-full', heardWrong ? 'bg-red-500' : expected ? 'bg-brand-500' : 'bg-stone-400 dark:bg-stone-500']}
+															style:width={`${syllableLevels[i]}%`}
+														></span>
+													</span>
+												{/if}
+											</span>
+										</li>
+									{/each}
+								</ul>
+							</div>
+						{/if}
+
+						{#if result.stress.issue && result.stress.tipHu}
+							<p class="mt-2 rounded-xl bg-red-50 px-3 py-2 text-left text-[12px] leading-snug font-semibold text-red-700 dark:bg-red-500/15 dark:text-red-300">
+								{result.stress.tipHu}
+							</p>
+						{/if}
+
+						{#if visibleTips.length > 0}
 							<ul class="mt-3 space-y-1.5 text-left">
-								{#each result.tips.slice(0, 3) as tip, i (i)}
+								{#each visibleTips.slice(0, 3) as tip, i (i)}
 									<li class="rounded-xl bg-stone-50 px-3 py-2 text-[12px] leading-snug font-medium text-ink-600 dark:bg-white/5 dark:text-stone-300">
 										{tip}
 									</li>
