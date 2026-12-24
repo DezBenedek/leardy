@@ -3,6 +3,7 @@ packages:
   - 'mcp'
 allowBuilds:
   esbuild: false
+  protobufjs: false
   workerd: false
 overrides:
   phoneme-engine: link:../project_phoneme/web/packages/phoneme-engine
