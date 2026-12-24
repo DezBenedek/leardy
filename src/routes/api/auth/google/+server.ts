@@ -3,6 +3,8 @@ import { env as privateEnv } from '$env/dynamic/private';
 import {
 	buildGoogleAuthUrl,
 	getGoogleEnv,
+	googleRedirectUri,
+	privateIpNipOrigin,
 	randomState,
 	type GoogleEnv
 } from '$lib/server/auth/google-auth';
@@ -21,7 +23,13 @@ export const GET: RequestHandler = async (event) => {
 	if (!creds) {
 		throw redirect(303, '/?auth_error=config');
 	}
-	const redirectUri = new URL('/api/auth/google/callback', event.url.origin).toString();
+	// Privát IP-s megnyitásnál előbb átirányítunk a nip.io-s hosztnévre, hogy a
+	// state-süti és a teljes folyamat már azon a hoszton fusson (lásd google-auth.ts).
+	const nipOrigin = privateIpNipOrigin(event.url.origin);
+	if (nipOrigin) {
+		throw redirect(303, `${nipOrigin}/api/auth/google`);
+	}
+	const redirectUri = googleRedirectUri(event.url.origin);
 	const state = randomState();
 	event.cookies.set(STATE_COOKIE, state, {
 		path: '/',

@@ -6,6 +6,7 @@ import {
 	exchangeCodeForTokens,
 	fetchGoogleProfile,
 	getGoogleEnv,
+	googleRedirectUri,
 	roleFromEmail,
 	validateGoogleProfile,
 	type GoogleEnv
@@ -39,7 +40,7 @@ export const GET: RequestHandler = async (event) => {
 	await ensureAuthSchema(db);
 	await ensureAuthColumns(db);
 
-	const redirectUri = new URL('/api/auth/google/callback', event.url.origin).toString();
+	const redirectUri = googleRedirectUri(event.url.origin);
 
 	let email = '';
 	let name = '';

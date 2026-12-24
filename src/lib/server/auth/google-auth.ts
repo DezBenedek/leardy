@@ -99,6 +99,32 @@ export function buildGoogleAuthUrl(opts: {
 	return `https://accounts.google.com/o/oauth2/v2/auth?${params.toString()}`;
 }
 
+const PRIVATE_IPV4 =
+	/^(?:10\.\d{1,3}\.\d{1,3}\.\d{1,3}|192\.168\.\d{1,3}\.\d{1,3}|172\.(?:1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3})$/;
+
+/** Igaz, ha a hoszt nyers privát IP-cím (pl. 192.168.1.100). */
+export function isPrivateIpv4Host(hostname: string): boolean {
+	return PRIVATE_IPV4.test(hostname);
+}
+
+/**
+ * Privát IP-s, http-s eredetből a <ip>.nip.io-s megfelelő eredet, különben null.
+ * A Google a nyers privát IP-s redirect_uri-t „device_id and device_name are
+ * required for private IP” hibával elutasítja; a nip.io hosztnév ugyanarra a
+ * címre oldódik fel, de a Google rendes hosztnévként kezeli.
+ */
+export function privateIpNipOrigin(origin: string): string | null {
+	const url = new URL(origin);
+	if (url.protocol !== 'http:' || !isPrivateIpv4Host(url.hostname)) return null;
+	url.hostname = `${url.hostname}.nip.io`;
+	return url.origin;
+}
+
+/** A Google callback URL címe az eredetből (privát IP esetén a nip.io-s változat, hogy a token csere egyezzen). */
+export function googleRedirectUri(origin: string): string {
+	return new URL('/api/auth/google/callback', privateIpNipOrigin(origin) ?? origin).toString();
+}
+
 export function randomState(): string {
 	const bytes = crypto.getRandomValues(new Uint8Array(24));
 	return [...bytes].map((b) => b.toString(16).padStart(2, '0')).join('');
