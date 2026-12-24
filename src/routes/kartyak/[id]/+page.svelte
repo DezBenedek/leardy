@@ -6,12 +6,19 @@
 	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
 	import { untrack } from 'svelte';
-	import { ArrowLeft, ArrowLeftRight, BookOpen, Check, Layers, Pencil, Plus, Trash2 } from '@lucide/svelte';
-	import FlipCards from '$lib/components/FlipCards.svelte';
+	import { ArrowLeft, ArrowLeftRight, BookOpen, Check, ChevronDown, Layers, Pencil, Plus, Trash2 } from '@lucide/svelte';
 	import QuizModal from '$lib/components/QuizModal.svelte';
-	import WordPractice from '$lib/components/WordPractice.svelte';
+	import PracticeModeSheet from '$lib/components/PracticeModeSheet.svelte';
+	import MultiModePractice from '$lib/components/word-practice/MultiModePractice.svelte';
 	import type { Package, QuizQuestion } from '$lib/curriculum/curriculum';
 	import { deckCardKindLabel, isStudyDeck } from '$lib/curriculum/curriculum';
+	import {
+		loadPracticeMode,
+		practiceModeLabel,
+		savePracticeMode,
+		speechLangForSubject,
+		type PracticeModeId
+	} from '$lib/deck/practice-modes';
 	import { summarizeSM2, todayDay } from '$lib/deck/sm2';
 	import { CardReviewSession } from '$lib/deck/card-review.svelte';
 	import { markDeckOpened } from '$lib/deck/deck-history';
@@ -110,6 +117,8 @@
 	beforeNavigate(() => { void reviews.flush(); });
 
 	let practiceOpen = $state(false);
+	let practiceMode = $state<PracticeModeId>(loadPracticeMode());
+	let modeSheetOpen = $state(false);
 	let cardsSwapped = $state(false);
 	/** Könyvtári törlés megerősítése: első koppintásra pipa jelenik meg. */
 	let armRemove = $state(false);
@@ -265,6 +274,12 @@
 		}
 	}
 
+	function selectPracticeMode(mode: PracticeModeId) {
+		practiceMode = mode;
+		savePracticeMode(mode);
+		if (practiceOpen) session += 1;
+	}
+
 	function openPractice() {
 		// Szókártyánál alapból a definíció van elől; ha van mentett választás, az nyer.
 		cardsSwapped = loadSwapped(id, !studyOnly);
@@ -415,8 +430,19 @@
 
 			<div data-tutorial="package-practice" class="mt-3">
 				<Button block size="lg" onclick={openPractice}>
-					<Layers size={18} /> {studyOnly ? 'Kártyák gyakorlása' : 'Szavak gyakorlása'}
+					<Layers size={18} /> Gyakorlás indítása
 				</Button>
+				<div class="mt-2 flex justify-center">
+					<button
+						type="button"
+						onclick={() => (modeSheetOpen = true)}
+						aria-haspopup="dialog"
+						class="inline-flex items-center gap-1 rounded-full px-3 py-1.5 text-[13px] font-bold text-stone-500 transition hover:bg-stone-100 hover:text-ink-900 active:scale-[0.98] dark:text-stone-400 dark:hover:bg-white/10 dark:hover:text-white"
+					>
+						<span>Mód: <strong class="text-ink-900 dark:text-white">{practiceModeLabel(practiceMode)}</strong></span>
+						<ChevronDown size={15} aria-hidden="true" />
+					</button>
+				</div>
 			</div>
 			{#if pkg.lessonId && !pkg.lessonEmpty}
 				<div class="mt-2.5 text-center">
@@ -505,6 +531,15 @@
 <QuizModal open={practiceOpen} label={pkg?.title ?? 'Gyakorlás'} title={pkg?.title} onClose={closePractice}>
 	{#snippet headerActions()}
 		<button
+			type="button"
+			onclick={() => (modeSheetOpen = true)}
+			aria-haspopup="dialog"
+			class="inline-flex h-9 shrink-0 items-center gap-1 rounded-full bg-stone-100 px-3 text-[12px] font-bold text-stone-600 transition hover:bg-stone-200 hover:text-ink-900 active:scale-95 dark:bg-white/10 dark:text-stone-200 dark:hover:bg-white/15"
+		>
+			{practiceModeLabel(practiceMode)}
+			<ChevronDown size={14} aria-hidden="true" />
+		</button>
+		<button
 				type="button"
 				onclick={toggleSwap}
 				aria-label={studyOnly ? 'Előlap és hátlap cseréje' : 'Kifejezés és definíció cseréje'}
@@ -523,25 +558,28 @@
 	{#if pkg && practiceOpen}
 		{#key session}
 			<div class="pt-1">
-				{#if !studyOnly}
-					<WordPractice
-						questions={pkg.questions}
-						progress={progress}
-						swapped={cardsSwapped}
-						includeAll
-						onMark={(idQ, known) => reviews.mark(idQ, known, progress[idQ])}
-						onDone={(score, totalQ) => void finishPractice(score, totalQ)}
-					/>
-				{:else}
-					<FlipCards
-						questions={pkg.questions}
-						swapped={cardsSwapped}
-						onCard={(idQ, known) => reviews.mark(idQ, known, progress[idQ])}
-						onDone={(score, totalQ) => void finishPractice(score, totalQ)}
-					/>
-				{/if}
+				<MultiModePractice
+					mode={practiceMode}
+					questions={pkg.questions}
+					progress={progress}
+					swapped={cardsSwapped}
+					includeAll
+					speechLang={speechLangForSubject(pkg.subjectTitle, pkg.subjectId)}
+					onMark={(idQ, known) => reviews.mark(idQ, known, progress[idQ])}
+					onUndo={(idQ, prev) => reviews.undo(idQ, prev)}
+					onDone={(score, totalQ) => void finishPractice(score, totalQ)}
+				/>
 				{@render saveStatus()}
 			</div>
 		{/key}
 	{/if}
 </QuizModal>
+
+<div class="relative z-[90]">
+	<PracticeModeSheet
+		open={modeSheetOpen}
+		selected={practiceMode}
+		onSelect={selectPracticeMode}
+		onClose={() => (modeSheetOpen = false)}
+	/>
+</div>

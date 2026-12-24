@@ -3,14 +3,23 @@
 	import { beforeNavigate } from '$app/navigation';
 	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
-	import { ArrowLeft, ArrowLeftRight, ChevronRight, Info } from '@lucide/svelte';
-	import WordPractice from '$lib/components/WordPractice.svelte';
+	import { ArrowLeft, ArrowLeftRight, ChevronRight, EllipsisVertical, Layers, ListChecks } from '@lucide/svelte';
+	import PracticeModeSheet from '$lib/components/PracticeModeSheet.svelte';
+	import MultiModePractice from '$lib/components/word-practice/MultiModePractice.svelte';
 	import Drawer from '$lib/components/Drawer.svelte';
 	import type { Package } from '$lib/curriculum/curriculum';
 	import { loadDeckOpened } from '$lib/deck/deck-history';
+	import {
+		loadPracticeMode,
+		practiceModeLabel,
+		savePracticeMode,
+		speechLangForSubject,
+		type PracticeModeId
+	} from '$lib/deck/practice-modes';
 	import { Query } from '$lib/state/query.svelte';
 	import { summarizeSM2, todayDay } from '$lib/deck/sm2';
 	import { CardReviewSession } from '$lib/deck/card-review.svelte';
+	import ActionMenu from '$lib/ui/ActionMenu.svelte';
 	import Button from '$lib/ui/Button.svelte';
 	import EmptyState from '$lib/ui/EmptyState.svelte';
 	import IconButton from '$lib/ui/IconButton.svelte';
@@ -64,7 +73,14 @@
 
 	// Szógyakorlás: alapból a definíció van elől, a kifejezés hátul.
 	let swapped = $state(true);
+	let practiceMode = $state<PracticeModeId>(loadPracticeMode());
+	let modeSheetOpen = $state(false);
 	let packsOpen = $state(false);
+
+	function selectPracticeMode(mode: PracticeModeId) {
+		practiceMode = mode;
+		savePracticeMode(mode);
+	}
 
 	let questions = $derived([...new Map(packages.flatMap((p) => p.questions).map((q) => [q.id, q])).values()]);
 	let cardToPack = $derived.by(() => {
@@ -120,25 +136,21 @@
 			{subjectTitle} szavak
 		</h1>
 		<p class="truncate text-[13px] font-medium text-stone-500 dark:text-stone-400">
-			{total} szó · {packages.length} csomag{#if dueCount > 0} · {dueCount} esedékes{/if}
+			{dueCount > 0 ? `${dueCount} esedékes` : `${total} szó`} · Mód: {practiceModeLabel(practiceMode)}
 		</p>
 	</div>
-	<IconButton
-		ariaLabel="Ebből gyakorolsz: csomagok listája"
-		title="Ebből gyakorolsz"
-		size={44}
-		onclick={() => (packsOpen = true)}
-	>
-		<Info size={20} />
-	</IconButton>
-	<IconButton
-		ariaLabel="Kifejezés és definíció cseréje"
-		title="Kifejezés és definíció cseréje"
-		size={44}
-		onclick={() => (swapped = !swapped)}
-	>
-		<ArrowLeftRight size={20} />
-	</IconButton>
+	<ActionMenu
+		compact
+		floating
+		align="end"
+		triggerIcon={EllipsisVertical}
+		label="Gyakorlás műveletei"
+		actions={[
+			{ id: 'mode', label: `Mód: ${practiceModeLabel(practiceMode)}`, icon: ListChecks, onclick: () => (modeSheetOpen = true) },
+			{ id: 'swap', label: 'Előlap és hátlap cseréje', icon: ArrowLeftRight, active: swapped, onclick: () => (swapped = !swapped) },
+			{ id: 'packs', label: `Ebből gyakorolsz (${packages.length})`, icon: Layers, disabled: packages.length === 0, onclick: () => (packsOpen = true) }
+		]}
+	/>
 </div>
 
 {#if wordsQ.loading}
@@ -167,8 +179,9 @@
 	</div>
 {:else}
 	<div class="mt-3">
-		{#key subjectId}
-			<WordPractice
+		{#key `${subjectId}:${practiceMode}`}
+			<MultiModePractice
+				mode={practiceMode}
 				questions={questions}
 				progress={progress}
 				swapped={swapped}
@@ -176,7 +189,9 @@
 				recentPackIds={recentPackIds}
 				cardToPack={cardToPack}
 				packOrder={packages.map((p) => p.quizId)}
+				speechLang={speechLangForSubject(subjectTitle, subjectId)}
 				onMark={(idQ, known) => reviews.mark(idQ, known, progress[idQ])}
+				onUndo={(idQ, prev) => reviews.undo(idQ, prev)}
 				onDone={() => void reviews.flush()}
 			/>
 		{/key}
@@ -184,18 +199,12 @@
 
 	{@render saveStatus()}
 
-	<section aria-label="Csomagok" class="mt-4 pb-6">
-		<button
-			type="button"
-			onclick={() => (packsOpen = true)}
-			class="flex w-full items-center gap-2 rounded-[20px] border border-stone-200 bg-white px-3.5 py-2.5 text-left transition hover:bg-stone-50 active:bg-stone-100 active:scale-[0.99] dark:border-white/10 dark:bg-stone-900 dark:hover:bg-white/5 dark:active:bg-white/10"
-		>
-			<span class="min-w-0 flex-1 truncate text-[13px] font-extrabold tracking-wide text-stone-400 uppercase dark:text-stone-500">
-				Ebből gyakorolsz · {packages.length}
-			</span>
-			<ChevronRight size={18} class="shrink-0 text-stone-400" aria-hidden="true" />
-		</button>
-	</section>
+	<PracticeModeSheet
+		open={modeSheetOpen}
+		selected={practiceMode}
+		onSelect={selectPracticeMode}
+		onClose={() => (modeSheetOpen = false)}
+	/>
 
 	<Drawer open={packsOpen} label="Ebből gyakorolsz" title="Ebből gyakorolsz" onClose={() => (packsOpen = false)}>
 		<div class="grid gap-2 pb-2">
