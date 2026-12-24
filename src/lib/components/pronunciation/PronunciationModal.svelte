@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { browser } from '$app/environment';
+	import { untrack } from 'svelte';
 	import { LoaderCircle, Mic, Play, Square, Volume2, X } from '@lucide/svelte';
 	import type { CoachingResult, Lang, LoadProgress, PhonemeCoach, ScoreColor, WordCheckResult } from 'phoneme-engine';
 	import type { MicRecorder } from 'phoneme-engine/mic';
@@ -53,15 +54,38 @@
 		onClose();
 	}
 
+	let runSeq = 0;
+	let lastProgressAt = 0;
+	let lastProgressPct = -1;
+	let lastProgressPhase = '';
+
+	function updateProgress(p: LoadProgress, seq: number) {
+		if (seq !== runSeq) return;
+		const now = performance.now();
+		const pct = Math.round(p.fraction * 100);
+		if (p.phase !== lastProgressPhase || pct === 100 || (now - lastProgressAt >= 120 && pct !== lastProgressPct)) {
+			lastProgressAt = now;
+			lastProgressPct = pct;
+			lastProgressPhase = p.phase;
+			loadProgress = p;
+		}
+	}
+
 	async function initForWord(targetWord: string, targetLang: Lang) {
 		if (!browser || !targetWord.trim()) return;
+		const seq = ++runSeq;
 		errorMsg = null;
 		result = null;
 		lastAudio = null;
 		lowVolume = false;
 		wordCheck = null;
-		loading = !isPhonemeLangLoaded(targetLang);
-		if (loading) {
+		lastProgressAt = 0;
+		lastProgressPct = -1;
+		lastProgressPhase = '';
+
+		const needsLoad = !isPhonemeLangLoaded(targetLang);
+		loading = needsLoad;
+		if (needsLoad) {
 			loadProgress = {
 				lang: targetLang,
 				file: 'Előkészítés…',
@@ -73,17 +97,18 @@
 		}
 		try {
 			const [loadedCoach, micMod] = await Promise.all([
-				ensurePhonemeLanguage(targetLang, (p) => {
-					loadProgress = p;
-				}),
+				ensurePhonemeLanguage(targetLang, (p) => updateProgress(p, seq)),
 				import('phoneme-engine/mic')
 			]);
+			if (seq !== runSeq) return;
 			coach = loadedCoach;
 			if (!mic) mic = micMod.createMicRecorder();
 			coachReady = true;
 			loading = false;
-			wordCheck = await loadedCoach.checkWord(targetWord.trim(), targetLang);
+			const checked = await loadedCoach.checkWord(targetWord.trim(), targetLang);
+			if (seq === runSeq) wordCheck = checked;
 		} catch (e) {
+			if (seq !== runSeq) return;
 			coachReady = false;
 			loading = false;
 			errorMsg = e instanceof Error ? e.message : 'Nem sikerült betölteni a kiejtésgyakorlót.';
@@ -91,14 +116,20 @@
 	}
 
 	$effect(() => {
-		if (!open) {
-			if (recording) {
-				mic?.cancel();
-				recording = false;
+		const isOpen = open;
+		const targetWord = word;
+		const targetLang = lang;
+		untrack(() => {
+			if (!isOpen) {
+				runSeq += 1;
+				if (recording) {
+					mic?.cancel();
+					recording = false;
+				}
+				return;
 			}
-			return;
-		}
-		void initForWord(word, lang);
+			void initForWord(targetWord, targetLang);
+		});
 	});
 
 	$effect(() => {
@@ -245,7 +276,13 @@
 					{#if loading && loadProgress}
 						<div class="mx-auto mt-5 max-w-[280px]">
 							<div class="flex items-center justify-between text-[12px] font-semibold text-stone-500 dark:text-stone-400">
-								<span class="truncate">Hangmodell betöltése…</span>
+								<span class="truncate">
+									{loadProgress.phase === 'initializing'
+										? 'Modell előkészítése…'
+										: loadProgress.phase === 'cache'
+											? 'Betöltés gyorsítótárból…'
+											: 'Hangmodell letöltése…'}
+								</span>
 								<span class="tabular-nums">{Math.round(loadProgress.fraction * 100)}%</span>
 							</div>
 							<div class="mt-1.5 h-1.5 overflow-hidden rounded-full bg-stone-100 dark:bg-white/10">

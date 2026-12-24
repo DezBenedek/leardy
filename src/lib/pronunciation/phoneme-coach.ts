@@ -39,6 +39,17 @@ export async function ensurePhonemeLanguage(
 		.then(() => {
 			loadedLangs.add(lang);
 		})
+		.catch((err) => {
+			// Hibánál ne maradjon bent sérült worker-példány újrapróbáláskor.
+			try {
+				sharedCoach?.destroy();
+			} catch {
+				// figyelmen kívül hagyva
+			}
+			sharedCoach = null;
+			loadedLangs.clear();
+			throw err;
+		})
 		.finally(() => {
 			loadingPromises.delete(lang);
 		});
