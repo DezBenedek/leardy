@@ -60,6 +60,7 @@ export interface AppSettings {
 	/** Kikapcsolt nyelvek a főoldali szógyakorlásnál (tantárgy azonosítók). */
 	hiddenWordSubjects: string[];
 	/** AI / Piper TTS hangválasztás nyelvenként (male | female). */
+	aiVoiceHu: 'male' | 'female';
 	aiVoiceEn: 'male' | 'female';
 	aiVoiceDe: 'male' | 'female';
 	aiVoiceIt: 'male' | 'female';
@@ -86,6 +87,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
 	expandEditorTextareas: false,
 	homeWords: true,
 	hiddenWordSubjects: [],
+	aiVoiceHu: 'female',
 	aiVoiceEn: 'female',
 	aiVoiceDe: 'male',
 	aiVoiceIt: 'female'
@@ -181,6 +183,7 @@ export function loadSettings(): AppSettings {
 			expandEditorTextareas: parsed.expandEditorTextareas === true,
 			homeWords: parsed.homeWords ?? DEFAULT_SETTINGS.homeWords,
 			hiddenWordSubjects: clampIdList(parsed.hiddenWordSubjects),
+			aiVoiceHu: clampVoiceGender(parsed.aiVoiceHu, DEFAULT_SETTINGS.aiVoiceHu),
 			aiVoiceEn: clampVoiceGender(parsed.aiVoiceEn, DEFAULT_SETTINGS.aiVoiceEn),
 			aiVoiceDe: clampVoiceGender(parsed.aiVoiceDe, DEFAULT_SETTINGS.aiVoiceDe),
 			aiVoiceIt: clampVoiceGender(parsed.aiVoiceIt, DEFAULT_SETTINGS.aiVoiceIt)

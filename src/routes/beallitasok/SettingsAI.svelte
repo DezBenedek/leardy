@@ -8,6 +8,7 @@
 	import { toast } from '$lib/state/toast.svelte';
 	import {
 		PIPER_LANGUAGE_GROUPS,
+		type SupportedPhonemeLang,
 		type SupportedVoiceLang,
 		type VoiceGender
 	} from '$lib/pronunciation/piper-voices';
@@ -41,10 +42,10 @@
 		coreCached: false,
 		languages: { en: false, de: false, it: false }
 	});
-	let downloadingPhoneme = $state<SupportedVoiceLang | 'core' | null>(null);
+	let downloadingPhoneme = $state<SupportedPhonemeLang | 'core' | null>(null);
 	let phonemeProgress = $state<LoadProgress | null>(null);
 	let coreDownloadPct = $state<number | null>(null);
-	let removingPhoneme = $state<SupportedVoiceLang | 'all' | null>(null);
+	let removingPhoneme = $state<SupportedPhonemeLang | 'all' | null>(null);
 
 	function stopSamplePlayback() {
 		stopPiperPlayback();
@@ -52,6 +53,7 @@
 	}
 
 	function genderOf(lang: SupportedVoiceLang): VoiceGender {
+		if (lang === 'hu') return settings.aiVoiceHu;
 		if (lang === 'de') return settings.aiVoiceDe;
 		if (lang === 'it') return settings.aiVoiceIt;
 		return settings.aiVoiceEn;
@@ -60,7 +62,8 @@
 	function setGender(lang: SupportedVoiceLang, gender: VoiceGender) {
 		if (genderOf(lang) === gender) return;
 		stopSamplePlayback();
-		if (lang === 'de') settings.aiVoiceDe = gender;
+		if (lang === 'hu') settings.aiVoiceHu = gender;
+		else if (lang === 'de') settings.aiVoiceDe = gender;
 		else if (lang === 'it') settings.aiVoiceIt = gender;
 		else settings.aiVoiceEn = gender;
 		saveSettings($state.snapshot(settings));
@@ -185,7 +188,7 @@
 		}
 	}
 
-	async function downloadPhoneme(lang: SupportedVoiceLang) {
+	async function downloadPhoneme(lang: SupportedPhonemeLang) {
 		if (downloadingPhoneme || removingPhoneme) return;
 		const willFetchCore = !phonemeStatus.coreCached;
 		downloadingPhoneme = lang;
@@ -220,7 +223,7 @@
 		}
 	}
 
-	async function deletePhoneme(lang: SupportedVoiceLang) {
+	async function deletePhoneme(lang: SupportedPhonemeLang) {
 		if (downloadingPhoneme || removingPhoneme) return;
 		removingPhoneme = lang;
 		try {
@@ -264,9 +267,6 @@
 			>
 				Felolvasók
 			</h3>
-			<span class="text-[11px] font-medium text-stone-400 dark:text-stone-500">
-				MP3 minta, letöltés nélkül
-			</span>
 		</div>
 
 		<div class="divide-y divide-stone-100 rounded-2xl border border-stone-200 bg-white dark:divide-white/10 dark:border-white/10 dark:bg-stone-900">
@@ -388,9 +388,6 @@
 			>
 				Fonéma analizáló
 			</h3>
-			<span class="text-[11px] font-medium text-stone-400 dark:text-stone-500">
-				Kiejtés értékelése
-			</span>
 		</div>
 
 		<div class="divide-y divide-stone-100 rounded-2xl border border-stone-200 bg-white dark:divide-white/10 dark:border-white/10 dark:bg-stone-900">
@@ -404,7 +401,7 @@
 							{#if phonemeStatus.coreCached}
 								Letöltve a böngészőbe
 							{:else}
-								~{PHONEME_CORE_SIZE_MB} MB (egyszeri letöltés)
+								~{PHONEME_CORE_SIZE_MB} MB
 							{/if}
 						</span>
 					</div>

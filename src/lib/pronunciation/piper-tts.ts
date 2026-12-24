@@ -3,8 +3,8 @@ import type { Progress, VoiceId } from '@mintplex-labs/piper-tts-web';
 import { loadSettings } from '$lib/state/settings';
 import {
 	getVoiceSpec,
-	phonemeLangForSpeechLang,
-	speechLangForPhonemeLang,
+	speechLangForVoiceLang,
+	voiceLangForSpeechLang,
 	type SupportedVoiceLang,
 	type VoiceGender
 } from './piper-voices';
@@ -28,6 +28,7 @@ const PIPER_WASM_PATHS = {
 
 export function selectedVoiceGender(lang: SupportedVoiceLang): VoiceGender {
 	const s = loadSettings();
+	if (lang === 'hu') return s.aiVoiceHu;
 	if (lang === 'de') return s.aiVoiceDe;
 	if (lang === 'it') return s.aiVoiceIt;
 	return s.aiVoiceEn;
@@ -178,7 +179,7 @@ export async function speakWithPiper(
 ): Promise<'piper' | 'browser'> {
 	const clean = text.trim();
 	if (!browser || !clean) return 'browser';
-	const lang = phonemeLangForSpeechLang(langOrSpeechLang);
+	const lang = voiceLangForSpeechLang(langOrSpeechLang);
 	if (!lang) {
 		fallbackSpeak(clean, langOrSpeechLang || 'hu-HU');
 		return 'browser';
@@ -198,7 +199,7 @@ export async function speakWithPiper(
 		return 'piper';
 	} catch (err) {
 		if (opts.fallbackToBrowser === false) throw err;
-		fallbackSpeak(clean, speechLangForPhonemeLang(lang));
+		fallbackSpeak(clean, speechLangForVoiceLang(lang));
 		return 'browser';
 	}
 }

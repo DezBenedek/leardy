@@ -2,7 +2,8 @@ import type { VoiceId } from '@mintplex-labs/piper-tts-web';
 import type { Lang } from 'phoneme-engine';
 
 export type VoiceGender = 'male' | 'female';
-export type SupportedVoiceLang = 'en' | 'de' | 'it';
+export type SupportedVoiceLang = 'hu' | 'en' | 'de' | 'it';
+export type SupportedPhonemeLang = 'en' | 'de' | 'it';
 
 export interface PiperVoiceSpec {
 	id: VoiceId;
@@ -21,8 +22,33 @@ export interface LanguageVoiceGroup {
 	voices: Record<VoiceGender, PiperVoiceSpec>;
 }
 
-/** Piper TTS hangok angol, német és olasz nyelvhez (a @mintplex-labs/piper-tts-web által támogatott hivatalos modellek). */
+/** Piper TTS hangok magyar, angol, német és olasz nyelvhez (a @mintplex-labs/piper-tts-web által támogatott hivatalos modellek). */
 export const PIPER_LANGUAGE_GROUPS: LanguageVoiceGroup[] = [
+	{
+		lang: 'hu',
+		title: 'Magyar',
+		speechLang: 'hu-HU',
+		voices: {
+			male: {
+				id: 'hu_HU-imre-medium',
+				label: 'imre',
+				quality: 'medium',
+				gender: 'male',
+				sampleText: 'Szia, üdvözöllek a Leardyben! Gyakoroljuk együtt a helyes kiejtést.',
+				sampleUrl: '/audio/piper-samples/hu_HU-imre-medium.mp3',
+				approxSizeMb: 60
+			},
+			female: {
+				id: 'hu_HU-berta-medium',
+				label: 'berta',
+				quality: 'medium',
+				gender: 'female',
+				sampleText: 'Szia, üdvözöllek a Leardyben! Gyakoroljuk együtt a helyes kiejtést.',
+				sampleUrl: '/audio/piper-samples/hu_HU-berta-medium.mp3',
+				approxSizeMb: 60
+			}
+		}
+	},
 	{
 		lang: 'en',
 		title: 'Angol',
@@ -108,8 +134,18 @@ export function getVoiceSpec(lang: SupportedVoiceLang, gender: VoiceGender): Pip
 	return getVoiceGroup(lang).voices[gender];
 }
 
+/** Tantárgyhoz / beszédnyelvhez tartozó Piper TTS hangnyelv felismerése (hu, en, de, it). */
+export function voiceLangForSpeechLang(speechLang?: string | null): SupportedVoiceLang | null {
+	const s = (speechLang ?? '').toLowerCase();
+	if (s.startsWith('hu')) return 'hu';
+	if (s.startsWith('en')) return 'en';
+	if (s.startsWith('de')) return 'de';
+	if (s.startsWith('it')) return 'it';
+	return null;
+}
+
 /** Tantárgyhoz / beszédnyelvhez tartozó phoneme-engine nyelv felismerése (en, de, it). */
-export function phonemeLangForSpeechLang(speechLang?: string | null): SupportedVoiceLang | null {
+export function phonemeLangForSpeechLang(speechLang?: string | null): SupportedPhonemeLang | null {
 	const s = (speechLang ?? '').toLowerCase();
 	if (s.startsWith('en')) return 'en';
 	if (s.startsWith('de')) return 'de';
@@ -117,8 +153,15 @@ export function phonemeLangForSpeechLang(speechLang?: string | null): SupportedV
 	return null;
 }
 
-export function isSupportedVoiceLang(lang: Lang): lang is SupportedVoiceLang {
+export function isSupportedVoiceLang(lang: Lang): lang is SupportedPhonemeLang {
 	return lang === 'en' || lang === 'de' || lang === 'it';
+}
+
+export function speechLangForVoiceLang(lang: SupportedVoiceLang): string {
+	if (lang === 'hu') return 'hu-HU';
+	if (lang === 'en') return 'en-GB';
+	if (lang === 'de') return 'de-DE';
+	return 'it-IT';
 }
 
 export function speechLangForPhonemeLang(lang: Lang): string {
