@@ -4,7 +4,6 @@
 	import type { VoiceId } from '@mintplex-labs/piper-tts-web';
 	import type { LoadProgress } from 'phoneme-engine';
 	import type { AppSettings } from '$lib/state/settings';
-	import { saveSettings } from '$lib/state/settings';
 	import { toast } from '$lib/state/toast.svelte';
 	import {
 		PIPER_LANGUAGE_GROUPS,
@@ -30,7 +29,13 @@
 		type PhonemeCacheStatus
 	} from '$lib/pronunciation/phoneme-coach';
 
-	let { settings }: { settings: AppSettings } = $props();
+	let {
+		settings,
+		onVoiceChange
+	}: {
+		settings: AppSettings;
+		onVoiceChange: (lang: SupportedVoiceLang, gender: VoiceGender) => void;
+	} = $props();
 
 	let storedVoices = $state(new Set<VoiceId>());
 	let playingSampleId = $state<VoiceId | null>(null);
@@ -62,11 +67,7 @@
 	function setGender(lang: SupportedVoiceLang, gender: VoiceGender) {
 		if (genderOf(lang) === gender) return;
 		stopSamplePlayback();
-		if (lang === 'hu') settings.aiVoiceHu = gender;
-		else if (lang === 'de') settings.aiVoiceDe = gender;
-		else if (lang === 'it') settings.aiVoiceIt = gender;
-		else settings.aiVoiceEn = gender;
-		saveSettings($state.snapshot(settings));
+		onVoiceChange(lang, gender);
 	}
 
 	async function refreshAll() {

@@ -14,9 +14,23 @@ interface CachedSession {
 	promise: Promise<import('@mintplex-labs/piper-tts-web').TtsSession>;
 }
 
+interface GlobalPiperPlayer {
+	audio: HTMLAudioElement | null;
+	seq: number;
+	cancel: (() => void) | null;
+}
+
+const PLAYER_KEY = '__leardyPiperPlayer';
+
+function getPlayer(): GlobalPiperPlayer {
+	const g = globalThis as unknown as Record<string, GlobalPiperPlayer | undefined>;
+	if (!g[PLAYER_KEY]) {
+		g[PLAYER_KEY] = { audio: null, seq: 0, cancel: null };
+	}
+	return g[PLAYER_KEY];
+}
+
 let activeSession: CachedSession | null = null;
-let currentAudio: HTMLAudioElement | null = null;
-let cancelCurrentAudio: (() => void) | null = null;
 const blobUrlCache = new Map<string, string>();
 const MAX_CACHED_CLIPS = 80;
 // A telepített onnxruntime-web verzióval egyező CDN útvonal (a piper-tts-web alapértelmezett 1.18.0-s URL-je 404-et ad).
@@ -39,19 +53,24 @@ export function selectedVoiceId(lang: SupportedVoiceLang, genderOverride?: Voice
 }
 
 export function stopPiperPlayback(): void {
-	if (cancelCurrentAudio) {
-		const done = cancelCurrentAudio;
-		cancelCurrentAudio = null;
+	const player = getPlayer();
+	player.seq += 1;
+	if (player.cancel) {
+		const done = player.cancel;
+		player.cancel = null;
 		done();
 	}
-	if (currentAudio) {
+	if (player.audio) {
 		try {
-			currentAudio.pause();
-			currentAudio.currentTime = 0;
+			player.audio.onended = null;
+			player.audio.onerror = null;
+			player.audio.pause();
+			player.audio.currentTime = 0;
+			player.audio.removeAttribute('src');
+			player.audio.load();
 		} catch {
 			// figyelmen kívül hagyva
 		}
-		currentAudio = null;
 	}
 	if (browser && typeof window.speechSynthesis !== 'undefined') {
 		try {
@@ -132,30 +151,44 @@ function cacheClipUrl(key: string, blob: Blob): string {
 	return url;
 }
 
-async function playAudioUrl(url: string): Promise<void> {
+async function playAudioUrl(url: string, expectedSeq?: number): Promise<void> {
+	const player = getPlayer();
+	if (expectedSeq !== undefined && expectedSeq !== player.seq) return;
 	stopPiperPlayback();
-	const audio = new Audio(url);
-	currentAudio = audio;
+	const mySeq = player.seq;
+	const audio = (player.audio ??= new Audio());
+
 	await new Promise<void>((resolve, reject) => {
 		const finish = () => {
-			if (currentAudio === audio) currentAudio = null;
-			if (cancelCurrentAudio === finish) cancelCurrentAudio = null;
+			if (player.seq === mySeq) {
+				audio.onended = null;
+				audio.onerror = null;
+				if (player.cancel === finish) player.cancel = null;
+			}
 			resolve();
 		};
-		cancelCurrentAudio = finish;
+		player.cancel = finish;
 		audio.onended = finish;
 		audio.onerror = () => {
-			if (currentAudio === audio) currentAudio = null;
-			if (cancelCurrentAudio === finish) cancelCurrentAudio = null;
-			reject(new Error('Nem sikerült lejátszani a hangot.'));
-		};
-		audio.play().catch((err) => {
-			if (currentAudio !== audio) {
+			if (player.seq !== mySeq) {
 				resolve();
 				return;
 			}
-			currentAudio = null;
-			if (cancelCurrentAudio === finish) cancelCurrentAudio = null;
+			audio.onended = null;
+			audio.onerror = null;
+			if (player.cancel === finish) player.cancel = null;
+			reject(new Error('Nem sikerült lejátszani a hangot.'));
+		};
+		audio.src = url;
+		audio.currentTime = 0;
+		audio.play().catch((err) => {
+			if (player.seq !== mySeq) {
+				resolve();
+				return;
+			}
+			audio.onended = null;
+			audio.onerror = null;
+			if (player.cancel === finish) player.cancel = null;
 			reject(err);
 		});
 	});
@@ -186,19 +219,23 @@ export async function speakWithPiper(
 	}
 	const voiceId = selectedVoiceId(lang, opts.gender);
 	const cacheKey = `${voiceId}|${clean.toLowerCase()}`;
+	const requestSeq = getPlayer().seq;
 	const cachedUrl = blobUrlCache.get(cacheKey);
 	if (cachedUrl) {
-		await playAudioUrl(cachedUrl);
+		await playAudioUrl(cachedUrl, requestSeq);
 		return 'piper';
 	}
 	try {
 		const session = await getSession(voiceId, opts.onProgress);
+		if (requestSeq !== getPlayer().seq) return 'piper';
 		const wav = await session.predict(clean);
 		const url = cacheClipUrl(cacheKey, wav);
-		await playAudioUrl(url);
+		if (requestSeq !== getPlayer().seq) return 'piper';
+		await playAudioUrl(url, requestSeq);
 		return 'piper';
 	} catch (err) {
 		if (opts.fallbackToBrowser === false) throw err;
+		if (requestSeq !== getPlayer().seq) return 'piper';
 		fallbackSpeak(clean, speechLangForVoiceLang(lang));
 		return 'browser';
 	}

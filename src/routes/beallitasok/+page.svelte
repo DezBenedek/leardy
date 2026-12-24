@@ -18,6 +18,7 @@
 	import { auth } from '$lib/state/auth.svelte';
 	import { loadSettings, saveSettings, type AppSettings } from '$lib/state/settings';
 	import { stopPiperPlayback } from '$lib/pronunciation/piper-tts';
+	import type { SupportedVoiceLang, VoiceGender } from '$lib/pronunciation/piper-voices';
 	import { applyDisplaySettings } from '$lib/state/display';
 	import { toast } from '$lib/state/toast.svelte';
 	import { pushState, subscribePush, type PushState } from '$lib/platform/push-client';
@@ -123,6 +124,14 @@
 		if (visible) hidden.delete(subjectId);
 		else hidden.add(subjectId);
 		settings.hiddenWordSubjects = [...hidden];
+	}
+
+	function setAiVoice(lang: SupportedVoiceLang, gender: VoiceGender) {
+		if (lang === 'hu') settings.aiVoiceHu = gender;
+		else if (lang === 'de') settings.aiVoiceDe = gender;
+		else if (lang === 'it') settings.aiVoiceIt = gender;
+		else settings.aiVoiceEn = gender;
+		saveSettings($state.snapshot(settings));
 	}
 
 	function updateStorageInfo() {
@@ -477,7 +486,7 @@
 				onToggleWordSubject={toggleWordSubject}
 			/>
 		{:else if sheet === 'ai'}
-			<SettingsAI {settings} />
+			<SettingsAI {settings} onVoiceChange={setAiVoice} />
 		{:else if sheet === 'storage'}
 			<SettingsStorage
 				{storageInfo}
