@@ -7,3 +7,5 @@ allowBuilds:
   workerd: false
 overrides:
   phoneme-engine: link:../project_phoneme/web/packages/phoneme-engine
+patchedDependencies:
+  '@mintplex-labs/piper-tts-web@1.0.5': patches/@mintplex-labs__piper-tts-web@1.0.5.patch

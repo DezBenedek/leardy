@@ -7,6 +7,9 @@ settings:
 overrides:
   phoneme-engine: link:../project_phoneme/web/packages/phoneme-engine
 
+patchedDependencies:
+  '@mintplex-labs/piper-tts-web@1.0.5': 00266c9d8081c1ed51e92e4ccce5143a0e1c7221ce8d5764a10565abca2fefc2
+
 importers:
 
   .:
@@ -16,7 +19,7 @@ importers:
         version: 1.48.0(svelte@5.57.1)
       '@mintplex-labs/piper-tts-web':
         specifier: ^1.0.5
-        version: 1.0.5(onnxruntime-web@1.31.1)
+        version: 1.0.5(patch_hash=00266c9d8081c1ed51e92e4ccce5143a0e1c7221ce8d5764a10565abca2fefc2)(onnxruntime-web@1.31.1)
       '@tiptap/core':
         specifier: ^3.31.4
         version: 3.31.4(@tiptap/pm@3.31.4)
@@ -4311,7 +4314,7 @@ snapshots:
     dependencies:
       svelte: 5.57.1
 
-  '@mintplex-labs/piper-tts-web@1.0.5(onnxruntime-web@1.31.1)':
+  '@mintplex-labs/piper-tts-web@1.0.5(patch_hash=00266c9d8081c1ed51e92e4ccce5143a0e1c7221ce8d5764a10565abca2fefc2)(onnxruntime-web@1.31.1)':
     dependencies:
       onnxruntime-web: 1.31.1
 

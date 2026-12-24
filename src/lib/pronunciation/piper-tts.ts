@@ -2,6 +2,7 @@ import { browser } from '$app/environment';
 import type { Progress, VoiceId } from '@mintplex-labs/piper-tts-web';
 import { loadSettings } from '$lib/state/settings';
 import { toast } from '$lib/state/toast.svelte';
+import { runAiExclusive } from './ai-gate';
 import {
 	PIPER_LANGUAGE_GROUPS,
 	getVoiceSpec,
@@ -132,7 +133,9 @@ async function getSession(
 			progress: throttled,
 			wasmPaths: PIPER_WASM_PATHS
 		});
-		await session.init();
+		// A konstruktor már elindította az initet (waitReady); az init() újrahívása
+		// második modelltöltést és szivárgó ONNX-munkamenetet jelentene.
+		await session.waitReady;
 		return session;
 	})().catch((err) => {
 		if (activeSession?.voiceId === voiceId) activeSession = null;
@@ -237,6 +240,12 @@ export async function speakWithPiper(
 		fallbackSpeak(clean, langOrSpeechLang || 'hu-HU');
 		return 'browser';
 	}
+	// Hosszú szöveg helyi inferenciája percekig terhelné a gépet; arra ott a
+	// rendszerhang, amely hardveres gyorsítással, szinte terhelés nélkül szól.
+	if (clean.length > 600) {
+		fallbackSpeak(clean, speechLangForVoiceLang(lang));
+		return 'browser';
+	}
 	const voiceId = selectedVoiceId(lang, opts.gender);
 	const cacheKey = `${voiceId}|${clean.toLowerCase()}`;
 	const requestSeq = getPlayer().seq;
@@ -245,41 +254,52 @@ export async function speakWithPiper(
 		await playAudioUrl(cachedUrl, requestSeq);
 		return 'piper';
 	}
-	// Külső folyamatjelzés nélkül a modellletöltés felugró toastban látszik, és csak akkor jelenik meg, ha tényleg töltődik valami.
-	let downloadToastId: number | null = null;
-	const showDownloadProgress = (fraction: number) => {
-		if (downloadToastId === null) {
-			downloadToastId = toast.progress(
-				'Felolvasó hang letöltése…',
-				'A modell letöltése után azonnal felolvasom a szöveget.',
-				fraction
-			);
-		} else {
-			toast.updateProgress(downloadToastId, fraction);
+	// Sorosítjuk az inferenciákat: amíg egy predikció fut, a következő kérést
+	// nem indítjuk el párhuzamosan, a sorban elavulttá válót pedig a futtatás
+	// előtt eldobjuk, így nem halmozódik föl CPU-terhelés kattintásokból.
+	return runAiExclusive(async (): Promise<'piper' | 'browser'> => {
+		if (requestSeq !== getPlayer().seq) return 'piper';
+		const queuedUrl = blobUrlCache.get(cacheKey);
+		if (queuedUrl) {
+			await playAudioUrl(queuedUrl, requestSeq);
+			return 'piper';
 		}
-	};
-	const dismissDownloadToast = () => {
-		if (downloadToastId !== null) {
-			toast.dismiss(downloadToastId);
-			downloadToastId = null;
+		// Külső folyamatjelzés nélkül a modellletöltés felugró toastban látszik, és csak akkor jelenik meg, ha tényleg töltődik valami.
+		let downloadToastId: number | null = null;
+		const showDownloadProgress = (fraction: number) => {
+			if (downloadToastId === null) {
+				downloadToastId = toast.progress(
+					'Felolvasó hang letöltése…',
+					'A modell letöltése után azonnal felolvasom a szöveget.',
+					fraction
+				);
+			} else {
+				toast.updateProgress(downloadToastId, fraction);
+			}
+		};
+		const dismissDownloadToast = () => {
+			if (downloadToastId !== null) {
+				toast.dismiss(downloadToastId);
+				downloadToastId = null;
+			}
+		};
+		try {
+			const session = await getSession(voiceId, opts.onProgress ?? showDownloadProgress);
+			dismissDownloadToast();
+			if (requestSeq !== getPlayer().seq) return 'piper';
+			const wav = await session.predict(clean);
+			const url = cacheClipUrl(cacheKey, wav);
+			if (requestSeq !== getPlayer().seq) return 'piper';
+			await playAudioUrl(url, requestSeq);
+			return 'piper';
+		} catch (err) {
+			dismissDownloadToast();
+			if (opts.fallbackToBrowser === false) throw err;
+			if (requestSeq !== getPlayer().seq) return 'piper';
+			fallbackSpeak(clean, speechLangForVoiceLang(lang));
+			return 'browser';
 		}
-	};
-	try {
-		const session = await getSession(voiceId, opts.onProgress ?? showDownloadProgress);
-		dismissDownloadToast();
-		if (requestSeq !== getPlayer().seq) return 'piper';
-		const wav = await session.predict(clean);
-		const url = cacheClipUrl(cacheKey, wav);
-		if (requestSeq !== getPlayer().seq) return 'piper';
-		await playAudioUrl(url, requestSeq);
-		return 'piper';
-	} catch (err) {
-		dismissDownloadToast();
-		if (opts.fallbackToBrowser === false) throw err;
-		if (requestSeq !== getPlayer().seq) return 'piper';
-		fallbackSpeak(clean, speechLangForVoiceLang(lang));
-		return 'browser';
-	}
+	});
 }
 
 interface OpfsFileInfo {
