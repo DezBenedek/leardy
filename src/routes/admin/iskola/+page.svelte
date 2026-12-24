@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { ChevronRight, Download, SlidersHorizontal } from '@lucide/svelte';
+	import { ChevronRight, Download, Funnel } from '@lucide/svelte';
 	import Drawer from '$lib/components/Drawer.svelte';
 	import IconButton from '$lib/ui/IconButton.svelte';
 	import SearchInput from '$lib/ui/SearchInput.svelte';
@@ -242,7 +242,7 @@
 				disabled={searchFocus}
 				onclick={() => (filterOpen = true)}
 			>
-				<SlidersHorizontal size={22} />
+				<Funnel size={21} />
 			</IconButton>
 		</div>
 		{#if activeFilterCount > 0}

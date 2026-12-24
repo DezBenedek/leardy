@@ -6,7 +6,7 @@
 	import { resolve } from '$app/paths';
 	import { goto } from '$app/navigation';
 	import { untrack } from 'svelte';
-	import { ArrowDownAZ, ArrowLeft, BookOpenText, Check, ChevronDown, ChevronRight, Compass, Landmark, Languages, Layers, Leaf, Plus, Shapes, SlidersHorizontal, FunnelX } from '@lucide/svelte';
+	import { ArrowDownAZ, ArrowLeft, BookOpenText, Check, ChevronDown, ChevronRight, Compass, Funnel, FunnelX, Landmark, Languages, Layers, Leaf, Plus, Shapes } from '@lucide/svelte';
 	interface DiscSortOption {
 		id: string;
 		title: string;
@@ -345,7 +345,7 @@
 				disabled={searchFocus}
 				onclick={() => (filterOpen = true)}
 			>
-				<SlidersHorizontal size={22} />
+				<Funnel size={21} />
 			</IconButton>
 		</div>
 		{#if activeFilterCount > 0}

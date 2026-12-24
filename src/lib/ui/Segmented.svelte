@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { Check, ChevronDown, ListFilter } from '@lucide/svelte';
+	import { Check, ChevronDown, Funnel } from '@lucide/svelte';
 	import Sheet from './Sheet.svelte';
 	import { portal } from '$lib/components/SubjectPicker.svelte';
 	import { motionOK } from '$lib/view/overlay';
@@ -72,7 +72,7 @@
 		onclick={() => open = true}
 		class="flex w-full min-w-0 items-center gap-3 rounded-2xl border border-stone-200 bg-white px-3 py-2 text-left transition hover:bg-stone-50 active:scale-[0.99] motion-reduce:transition-none sm:hidden dark:border-white/10 dark:bg-stone-900 dark:hover:bg-white/5"
 	>
-		<ListFilter size={19} class="shrink-0 text-stone-500 dark:text-stone-400" aria-hidden="true" />
+		<Funnel size={18} class="shrink-0 text-stone-500 dark:text-stone-400" aria-hidden="true" />
 		<span class="min-w-0 flex-1">
 			<span class="block text-[11px] font-bold tracking-wider text-stone-400 uppercase dark:text-stone-500">Megjelenítés</span>
 			<span class="block truncate text-[14px] font-extrabold text-ink-900 dark:text-white">{selected?.label ?? ''}</span>
@@ -87,7 +87,7 @@
 					<li>
 						<button type="button" aria-pressed={active} onclick={() => pick(option.value)}
 							class={['flex w-full items-center gap-3 rounded-2xl p-2.5 text-left transition active:scale-[0.99] motion-reduce:transition-none', active ? 'bg-brand-50 dark:bg-brand-500/20' : 'hover:bg-stone-100 dark:hover:bg-white/5']}>
-							<span class={['grid size-9 shrink-0 place-items-center rounded-xl', active ? 'bg-brand-500 text-white' : 'bg-stone-100 text-stone-500 dark:bg-white/10 dark:text-stone-300']}><ListFilter size={18} aria-hidden="true" /></span>
+							<span class={['grid size-9 shrink-0 place-items-center rounded-xl', active ? 'bg-brand-500 text-white' : 'bg-stone-100 text-stone-500 dark:bg-white/10 dark:text-stone-300']}><Funnel size={17} aria-hidden="true" /></span>
 							<span class="min-w-0 flex-1 text-[15px] font-extrabold text-ink-900 dark:text-white">{option.label}</span>
 							{#if active}<Check size={18} strokeWidth={3} class="shrink-0 text-brand-600 dark:text-white" aria-hidden="true" />{/if}
 						</button>

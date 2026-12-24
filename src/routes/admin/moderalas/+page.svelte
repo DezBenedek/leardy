@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { History, SlidersHorizontal } from '@lucide/svelte';
+	import { Funnel, History } from '@lucide/svelte';
 	import { roleLabel } from '$lib/admin/roles';
 	import { toast } from '$lib/state/toast.svelte';
 	import Drawer from '$lib/components/Drawer.svelte';
@@ -248,7 +248,7 @@
 				disabled={searchFocus}
 				onclick={() => (filterOpen = true)}
 			>
-				<SlidersHorizontal size={22} />
+				<Funnel size={21} />
 			</IconButton>
 		</div>
 		{#if activeFilterCount > 0}

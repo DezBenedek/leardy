@@ -23,7 +23,7 @@
 		Play,
 		Pencil,
 		Shapes,
-		SlidersHorizontal,
+		Funnel,
 		FunnelX
 	} from '@lucide/svelte';
 	import Drawer from '$lib/components/Drawer.svelte';
@@ -453,7 +453,7 @@
 				disabled={searchFocus}
 				onclick={() => (filterOpen = true)}
 			>
-				<SlidersHorizontal size={22} />
+				<Funnel size={21} />
 			</IconButton>
 		</div>
 		{#if activeFilterCount > 0}
