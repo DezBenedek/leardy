@@ -13,6 +13,7 @@
 	} from '@lucide/svelte';
 	import type {
 		CoachingResult,
+		GraphemeSegment,
 		Lang,
 		LoadProgress,
 		PhonemeCoach,
@@ -25,8 +26,10 @@
 		buildPrioritizedTips,
 		buildPronunciationSummary,
 		buildSegmentDetails,
+		combineWordChecks,
 		formatIpaWithStress,
-		sanitizeTipText
+		sanitizeTipText,
+		splitPhraseTokens
 	} from '$lib/pronunciation/feedback-utils';
 	import {
 		createStableMicRecorder,
@@ -95,16 +98,43 @@
 	let ready = $derived(!loading && coachReady && !initFailed);
 	let canClose = $derived(!scoring);
 
-	let targetSyllables = $derived(wordCheck?.target.words[0]?.syllables ?? []);
-	let stressedSyllableIndex = $derived(targetSyllables.findIndex((s) => s.stress === 1));
-	let ipaWithStress = $derived(formatIpaWithStress(targetSyllables, wordCheck?.ipaPreview ?? null));
+	// Több szavas kifejezésnél (pl. „boarding pass”) minden szónak saját célja és hangsúlya van.
+	let targetWords = $derived(wordCheck?.target.words ?? []);
+	let targetSyllables = $derived(targetWords.flatMap((w) => w.syllables));
+	// Az első szó főhangsúlyos szótagja (az eredmény hangsúlyadata is az első szóra vonatkozik).
+	let stressedSyllableIndex = $derived(targetWords[0]?.syllables.findIndex((s) => s.stress === 1) ?? -1);
+	let ipaWithStress = $derived.by(() => {
+		if (targetWords.length > 1) {
+			const parts = targetWords.map((w) => formatIpaWithStress(w.syllables, null)).filter(Boolean);
+			return parts.length > 0 ? parts.join(' ') : (wordCheck?.ipaPreview ?? null);
+		}
+		return formatIpaWithStress(targetSyllables, wordCheck?.ipaPreview ?? null);
+	});
 
 	// A szó betűrészeire bontás felvétel előtt is, hogy a hangsúlycsík a jó szótag betűi alá kerüljön.
-	let previewSegments = $derived.by(() => {
+	let previewSegments = $derived.by<GraphemeSegment[]>(() => {
 		if (!wordCheck || targetSyllables.length === 0) return [];
-		const phones = targetSyllables.flatMap((s) => s.phones.map((p) => ({ ipa: p.ipa, prob: 1, status: 'ok' as const })));
-		if (phones.length === 0) return [];
-		return alignWordGraphemes(word.trim(), phones, lang);
+		const phonesOf = (syllables: typeof targetSyllables) =>
+			syllables.flatMap((s) => s.phones.map((p) => ({ ipa: p.ipa, prob: 1, status: 'ok' as const })));
+		if (targetWords.length <= 1) {
+			const phones = phonesOf(targetSyllables);
+			if (phones.length === 0) return [];
+			return alignWordGraphemes(word.trim(), phones, lang);
+		}
+		// Kifejezésnél szavanként igazítunk, a szavak között szóköz szegmenssel.
+		const out: GraphemeSegment[] = [];
+		let phoneOffset = 0;
+		targetWords.forEach((tw, wi) => {
+			const phones = phonesOf(tw.syllables);
+			for (const seg of alignWordGraphemes(tw.text, phones, lang)) {
+				out.push({ ...seg, phoneIndices: seg.phoneIndices.map((pi) => pi + phoneOffset) });
+			}
+			phoneOffset += phones.length;
+			if (wi < targetWords.length - 1) {
+				out.push({ text: ' ', phoneIndices: [], ipas: [], prob: 1, color: 'green', status: 'ok', tipHu: null });
+			}
+		});
+		return out;
 	});
 
 	/** Melyik (cél) szótaghoz tartozik a fonéma a sorszáma alapján. */
@@ -129,7 +159,8 @@
 		if (count < 2) return null;
 		const expected = result ? (result.stress.expectedStressedIndex ?? stressedSyllableIndex) : stressedSyllableIndex;
 		if (!result) {
-			return sylIdx === expected ? { cls: 'bg-amber-400', title: 'Ide esik a hangsúly' } : null;
+			// Felvétel előtt minden szó saját hangsúlyos szótagja kap sárga csíkot.
+			return targetSyllables[sylIdx]?.stress === 1 ? { cls: 'bg-amber-400', title: 'Ide esik a hangsúly' } : null;
 		}
 		const heard = result.stress.heardStressedIndex ?? null;
 		if (!result.stress.issue) {
@@ -284,7 +315,19 @@
 			if (seq !== runSeq) return;
 			coach = loadedCoach;
 			if (!mic) mic = createStableMicRecorder();
-			const checked = await loadedCoach.checkWord(targetWord.trim(), targetLang);
+			// Több szavas kifejezésnél szavanként ellenőrizünk, különben a motor az egészet
+			// egyetlen (szótárban nem szereplő) szónak veszi és hibás célt készít belőle.
+			const phrase = targetWord.trim();
+			const phraseTokens = splitPhraseTokens(phrase);
+			let checked: WordCheckResult;
+			if (phraseTokens.length <= 1) {
+				checked = await loadedCoach.checkWord(phrase, targetLang);
+			} else {
+				const checks = await Promise.all(
+					phraseTokens.map((t) => loadedCoach.checkWord(t.token, targetLang))
+				);
+				checked = combineWordChecks(phrase, checks);
+			}
 			if (seq !== runSeq) return;
 			wordCheck = checked;
 			coachReady = true;
@@ -363,7 +406,9 @@
 				target
 			});
 			if (myScoreSeq !== scoreSeq) return;
-			result = scored;
+			// A motor időnként üres szómezőt ad vissza: ilyenkor a gyakorolt kifejezést írjuk be helyette.
+			result =
+				scored.word?.trim() && scored.word !== 'undefined' ? scored : { ...scored, word: currentWord };
 			selectedSegIndex = null;
 		} catch (e) {
 			if (myScoreSeq !== scoreSeq) return;

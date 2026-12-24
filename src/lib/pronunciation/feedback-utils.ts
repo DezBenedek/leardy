@@ -2,9 +2,11 @@ import type {
 	CoachingResult,
 	GraphemeSegment,
 	PhoneDiagnosis,
+	PronunciadaTarget,
 	ScoreColor,
 	SegmentStatus,
-	TargetSyllable
+	TargetSyllable,
+	WordCheckResult
 } from 'phoneme-engine';
 
 export interface SegmentDetail {
@@ -34,8 +36,68 @@ export function sanitizeTipText(text: string): string {
 	return text
 		.replace(/\s*\u2014\s*/g, ' - ')
 		.replace(/\s*\u2013\s*/g, ' - ')
+		// A motor néha üres mezőt ad ki „undefined” szövegként: ilyet soha ne lásson a felhasználó.
+		.replace(/\(\s*undefined\s*\)/g, '')
+		.replace(/\bundefined\b/g, '')
 		.replace(/\s{2,}/g, ' ')
+		.replace(/\s+,/g, ',')
+		.replace(/\s+:/g, ':')
+		.replace(/\(\s*\)/g, '')
 		.trim();
+}
+
+export interface PhraseToken {
+	token: string;
+	offset: number;
+}
+
+/** Szavakra bontás a szövegben elfoglalt kezdőpozícióval (több szavas kifejezéshez). */
+export function splitPhraseTokens(text: string): PhraseToken[] {
+	return Array.from(text.matchAll(/\S+/g)).map((m) => ({ token: m[0], offset: m.index ?? 0 }));
+}
+
+/**
+ * Szavankénti ellenőrzésekből egy több szavas célállomány összeállítása.
+ * A motor a checkWord-et egyetlen szóra értelmezi, ezért a kifejezést
+ * (pl. „boarding pass”) szóról szóra kell ellenőrizni és összerakni.
+ */
+export function combineWordChecks(phrase: string, checks: WordCheckResult[]): WordCheckResult {
+	const lang = checks[0]?.lang ?? 'en';
+	const tokens = splitPhraseTokens(phrase);
+	const warnings = [...new Set(checks.flatMap((c) => c.warnings))];
+	const words = checks.map((c, i) => {
+		const src = c.target.words[0];
+		const tok = tokens[i];
+		const text = src?.text ?? tok?.token ?? c.word;
+		const offset = tok?.offset ?? 0;
+		return {
+			text,
+			char_span: [offset, offset + text.length] as [number, number],
+			syllables: src?.syllables ?? [],
+			alternatives: src?.alternatives ?? [],
+			uncertain: src?.uncertain ?? c.oov,
+			oov: src?.oov ?? c.oov
+		};
+	});
+	const target: PronunciadaTarget = {
+		format: 'pronunciada-target',
+		version: 1,
+		lang,
+		text: phrase,
+		warnings,
+		words
+	};
+	return {
+		word: phrase,
+		lang,
+		inDictionary: checks.every((c) => c.inDictionary),
+		oov: checks.some((c) => c.oov),
+		usedFallback: checks.some((c) => c.usedFallback),
+		ipaPreview: checks.map((c) => c.ipaPreview).join(' '),
+		phones: checks.flatMap((c) => c.phones),
+		warnings,
+		target
+	};
 }
 
 export function syllablePhonesIpa(s: { phones: Array<{ ipa: string }> }): string {
@@ -112,20 +174,22 @@ function buildEnrichedTip(
 	if (rawTip && !isGenericFallbackTip(rawTip)) {
 		return sanitizeTipText(rawTip);
 	}
+	// Hiányzó szónál (pl. motorhiba) ne kerüljön „undefined” a szövegbe.
+	const wordLabel = word && word !== 'undefined' ? ` (${word})` : '';
 	if (!worstPhone || worstPhone.status === 'ok') {
 		return rawTip ? sanitizeTipText(rawTip) : null;
 	}
 	const heard = worstPhone.heard;
 	if (worstPhone.status === 'substituted' && heard && heard !== worstPhone.ipa) {
-		return `„${seg.text}” (${word}): /${worstPhone.ipa}/ helyett /${heard}/ hanghoz állt közelebb. Hallgasd meg a mintát, és próbáld újra!`;
+		return `„${seg.text}”${wordLabel}: /${worstPhone.ipa}/ helyett /${heard}/ hanghoz állt közelebb. Hallgasd meg a mintát, és próbáld újra!`;
 	}
 	if (worstPhone.status === 'omitted') {
-		return `„${seg.text}” (${word}): a /${worstPhone.ipa}/ hang alig hallatszott - ejtsd ki határozottabban!`;
+		return `„${seg.text}”${wordLabel}: a /${worstPhone.ipa}/ hang alig hallatszott - ejtsd ki határozottabban!`;
 	}
 	if (rawTip) {
 		return sanitizeTipText(rawTip);
 	}
-	return `„${seg.text}” (${word}): a /${worstPhone.ipa}/ hang még bizonytalan, finomítható a kiejtése.`;
+	return `„${seg.text}”${wordLabel}: a /${worstPhone.ipa}/ hang még bizonytalan, finomítható a kiejtése.`;
 }
 
 function pickWorstPhone(phones: PhoneDiagnosis[]): PhoneDiagnosis | null {
