@@ -202,8 +202,9 @@
 			if (color === 'yellow') return `${base} bg-amber-500/15 ring-2 ring-amber-500/35`;
 			return `${base} bg-red-500/15 ring-2 ring-red-500/35`;
 		}
-		if (color === 'red') return `${base} underline decoration-red-400/70 decoration-2 underline-offset-4 hover:bg-red-500/10`;
-		if (color === 'yellow') return `${base} underline decoration-amber-400/70 decoration-2 underline-offset-4 hover:bg-amber-500/10`;
+		// Aláhúzást a hibás részek nem kapnak: az aláhúzott csík kizárólag a hangsúlyé.
+		if (color === 'red') return `${base} hover:bg-red-500/10`;
+		if (color === 'yellow') return `${base} hover:bg-amber-500/10`;
 		return `${base} hover:bg-emerald-500/10`;
 	}
 
@@ -743,12 +744,6 @@
 								</span>
 							{/if}
 						</div>
-
-						{#if summary.totalPhones > 0}
-							<p class="mt-1.5 text-[11px] font-semibold text-stone-500 tabular-nums dark:text-stone-400">
-								{summary.okPhones} / {summary.totalPhones} hang rendben
-							</p>
-						{/if}
 
 						{#if lowVolume}
 							<p class="mt-2.5 flex items-start gap-1.5 rounded-xl bg-amber-50 px-3 py-2 text-left text-[12px] leading-snug font-semibold text-amber-800 dark:bg-amber-500/15 dark:text-amber-300">
