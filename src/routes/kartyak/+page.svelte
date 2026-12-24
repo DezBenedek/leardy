@@ -4,7 +4,6 @@
 	import { goto } from '$app/navigation';
 	import { untrack } from 'svelte';
 	import {
-		ChevronDown,
 		Folder,
 		FolderOpen,
 		Plus,
@@ -99,13 +98,6 @@
 		collectionId === '__none__'
 			? 'Besorolatlan'
 			: activeCollection?.title ?? 'Összes'
-	);
-	let activeCollectionCount = $derived(
-		collectionId === '__none__'
-			? unassignedCount
-			: activeCollection
-				? activeCollection.itemKeys.filter((k) => libraryKeys.has(k)).length
-				: library.length
 	);
 	function countForCollection(id: string): number {
 		const col = collections.find((c) => c.id === id);
@@ -443,10 +435,37 @@
 </svelte:head>
 
 <div class="flex items-stretch {searchFocus ? 'gap-0' : 'gap-2'}">
+	<div
+		class="relative shrink-0 overflow-hidden transition-[width,opacity] duration-200 motion-reduce:transition-none"
+		style:width={searchFocus ? '0px' : '46px'}
+		style:opacity={searchFocus ? '0' : '1'}
+	>
+		<div class="grid h-full w-[46px] place-items-center">
+			<IconButton
+				ariaLabel="Gyűjtemény: {activeCollectionLabel}"
+				title="Gyűjtemény: {activeCollectionLabel}"
+				size={46}
+				disabled={searchFocus}
+				onclick={() => (collectionsOpen = true)}
+			>
+				{#if collectionId}
+					<FolderOpen size={22} />
+				{:else}
+					<Folder size={22} />
+				{/if}
+			</IconButton>
+		</div>
+		{#if collectionId}
+			<span
+				class="pointer-events-none absolute top-0.5 right-0.5 size-2.5 rounded-full bg-brand-500 ring-2 ring-white dark:ring-stone-950"
+				aria-hidden="true"
+			></span>
+		{/if}
+	</div>
 	<SearchInput
 		bind:value={query}
-		placeholder="Keresés cím alapján…"
-		ariaLabel="Keresés a könyvtárban"
+		placeholder="Keresés…"
+		ariaLabel="Keresés a Feladataim között"
 		onfocus={() => (searchFocus = true)}
 		onblur={() => (searchFocus = false)}
 	/>
@@ -492,43 +511,11 @@
 	</div>
 </div>
 
-<button
-	type="button"
-	onclick={() => (collectionsOpen = true)}
-	aria-haspopup="dialog"
-	aria-label="Gyűjtemény: {activeCollectionLabel}"
-	class="mt-3 flex w-full items-center gap-3 rounded-2xl border border-stone-200 bg-white px-3.5 py-2.5 text-left transition hover:border-brand-300 hover:bg-stone-50 active:scale-[0.99] motion-reduce:transition-none motion-reduce:active:scale-100 dark:border-white/10 dark:bg-stone-900 dark:hover:border-white/20 dark:hover:bg-white/5"
->
-	<span
-		class={[
-			'grid size-9 shrink-0 place-items-center rounded-xl',
-			collectionId
-				? 'bg-brand-500 text-white'
-				: 'bg-brand-50 text-brand-600 dark:bg-brand-500/20 dark:text-brand-300'
-		]}
-		aria-hidden="true"
-	>
-		{#if collectionId}
-			<FolderOpen size={18} />
-		{:else}
-			<Folder size={18} />
-		{/if}
-	</span>
-	<span class="min-w-0 flex-1">
-		<span class="block text-[11px] font-extrabold tracking-wider text-stone-400 uppercase dark:text-stone-500">
-			Gyűjtemény
-		</span>
-		<span class="block truncate text-[14px] font-extrabold text-ink-900 dark:text-white">
-			{activeCollectionLabel}{#if !loading} <span class="font-semibold text-stone-400 tabular-nums dark:text-stone-500">· {activeCollectionCount}</span>{/if}
-		</span>
-	</span>
-	<ChevronDown size={17} class="shrink-0 text-stone-400 dark:text-stone-500" aria-hidden="true" />
-</button>
-
 <LibraryList
 	loading={loading}
 	libraryEmpty={library.length === 0}
 	collectionFilterActive={collectionId !== ''}
+	collectionTitle={collectionId ? activeCollectionLabel : ''}
 	{visible}
 	describe={(p) => describe(p, subjectId, levelId)}
 	collectionCountFor={collectionCountForItem}

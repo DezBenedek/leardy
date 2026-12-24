@@ -8,6 +8,7 @@
 		loading: boolean;
 		libraryEmpty: boolean;
 		collectionFilterActive?: boolean;
+		collectionTitle?: string;
 		visible: Package[];
 		describe: (p: Package) => string;
 		collectionCountFor?: (itemKey: string) => number;
@@ -19,6 +20,7 @@
 		loading,
 		libraryEmpty,
 		collectionFilterActive = false,
+		collectionTitle = '',
 		visible,
 		describe,
 		collectionCountFor,
@@ -56,7 +58,7 @@
 		/>
 	{:else}
 		<p class="mb-2 text-[12px] font-bold text-stone-400 tabular-nums dark:text-stone-500">
-			{visible.length} elem
+			{#if collectionTitle}{collectionTitle} · {/if}{visible.length} elem
 		</p>
 		<div class="grid gap-2">
 			{#each visible as pkg (pkg.quizId)}
