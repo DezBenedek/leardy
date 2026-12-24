@@ -1,7 +1,8 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
 	import { browser } from '$app/environment';
-	import { Check, Lightbulb, RotateCcw, Undo2, Volume2, X } from '@lucide/svelte';
+	import { Check, Lightbulb, Mic, RotateCcw, Undo2, Volume2, X } from '@lucide/svelte';
+	import PronunciationModal from './pronunciation/PronunciationModal.svelte';
 	import type { QuizQuestion } from '$lib/curriculum/curriculum';
 	import type { SM2Mark } from '$lib/deck/sm2';
 	import { buildDailyWordQueue, buildWordQueue, gradeSM2, todayDay } from '$lib/deck/sm2';
@@ -71,6 +72,9 @@
 	}
 	let undoStack = $state<UndoEntry[]>([]);
 	let canSpeak = $derived(browser && typeof window.speechSynthesis !== 'undefined' && !!speechLang);
+	let isEnglish = $derived(speechLang.toLowerCase().startsWith('en'));
+	let pronOpen = $state(false);
+	let pronWord = $state('');
 	let queue = $state<{ q: QuizQuestion; isNew?: boolean }[]>([]);
 	let idx = $state(0);
 	let revealed = $state(false);
@@ -252,6 +256,14 @@
 		}
 	}
 
+	function openPronunciation(wordText: string, e: Event) {
+		e.stopPropagation();
+		const clean = wordText.trim();
+		if (!clean) return;
+		pronWord = clean;
+		pronOpen = true;
+	}
+
 	function onDown(e: PointerEvent) {
 		if (finished || exitDir !== 0 || !e.isPrimary || e.button !== 0) return;
 		dragging = true;
@@ -306,7 +318,7 @@
 	$effect(() => {
 		if (!browser) return;
 		const onKey = (e: KeyboardEvent) => {
-			if (finished || exitDir !== 0 || e.repeat) return;
+			if (pronOpen || finished || exitDir !== 0 || e.repeat) return;
 			const t = e.target as HTMLElement | null;
 			if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return;
 			if (e.key === 'ArrowRight') {
@@ -471,6 +483,17 @@
 								>
 									{frontText}
 								</p>
+								{#if isEnglish && !swapped}
+									<button
+										type="button"
+										onclick={(e) => openPronunciation(frontText, e)}
+										onpointerdown={(e) => e.stopPropagation()}
+										onpointerup={(e) => e.stopPropagation()}
+										class="mt-1 inline-flex h-9 items-center gap-1.5 rounded-full border border-stone-200 bg-stone-50 px-3.5 text-[13px] font-bold text-ink-900 transition hover:border-brand-400 hover:bg-brand-50 hover:text-brand-700 active:scale-95 dark:border-white/15 dark:bg-white/10 dark:text-white dark:hover:border-brand-400/60 dark:hover:bg-brand-500/20 dark:hover:text-white"
+									>
+										<Mic size={15} aria-hidden="true" /> Kiejtés gyakorlás
+									</button>
+								{/if}
 								<p class="mt-1 inline-flex items-center gap-1.5 text-[13px] font-semibold text-stone-400 dark:text-stone-500">
 									<Lightbulb size={15} aria-hidden="true" /> Koppints a felfedéshez
 								</p>
@@ -525,6 +548,17 @@
 								>
 									{backText}
 								</p>
+								{#if isEnglish && swapped}
+									<button
+										type="button"
+										onclick={(e) => openPronunciation(backText, e)}
+										onpointerdown={(e) => e.stopPropagation()}
+										onpointerup={(e) => e.stopPropagation()}
+										class="mt-2 inline-flex h-9 items-center gap-1.5 rounded-full bg-white/15 px-3.5 text-[13px] font-bold text-white transition hover:bg-white/25 active:scale-95"
+									>
+										<Mic size={15} aria-hidden="true" /> Kiejtés gyakorlás
+									</button>
+								{/if}
 								{#if swipeDir}
 									<div
 										aria-hidden="true"
@@ -615,3 +649,10 @@
 		</div>
 	</div>
 {/if}
+
+<PronunciationModal
+	open={pronOpen}
+	word={pronWord}
+	lang="en"
+	onClose={() => (pronOpen = false)}
+/>
