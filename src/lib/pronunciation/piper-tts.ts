@@ -42,6 +42,12 @@ const PIPER_WASM_PATHS = {
 	piperWasm: 'https://cdn.jsdelivr.net/npm/@diffusionstudio/piper-wasm@1.0.0/build/piper_phonemize.wasm'
 };
 
+/* A csomag hanglistájában nem szereplő, egyedi forrásból töltendő hangok (a serena csak a rhasspy fő ágán érhető el). */
+const CUSTOM_VOICE_BASE_URL = 'https://huggingface.co/rhasspy/piper-voices/resolve/main';
+const CUSTOM_VOICE_PATHS: Record<string, string> = {
+	'it_IT-serena-medium': 'it/it_IT/serena/medium/it_IT-serena-medium.onnx'
+};
+
 export function selectedVoiceGender(lang: SupportedVoiceLang): VoiceGender {
 	const s = loadSettings();
 	if (lang === 'hu') return s.aiVoiceHu;
@@ -108,7 +114,19 @@ async function getSession(
 	}
 	const throttled = makeThrottledProgress(onProgress);
 	const promise = (async () => {
-		const { TtsSession } = await import('@mintplex-labs/piper-tts-web');
+		const piper = await import('@mintplex-labs/piper-tts-web');
+		const { TtsSession } = piper;
+		const customPath = CUSTOM_VOICE_PATHS[voiceId];
+		if (customPath) {
+			// A csomag a modellfájlt az OPFS-ből olvassa, ha ott van; a hiányzó egyedi hangot előbb letöltjük a saját forrásából.
+			piper.PATH_MAP[voiceId] = customPath;
+			const files = await listPiperOpfsFiles();
+			const modelFile = files.find((f) => f.name === `${voiceId}.onnx`);
+			const configFile = files.find((f) => f.name === `${voiceId}.onnx.json`);
+			if (!modelFile || modelFile.size === 0 || !configFile || configFile.size === 0) {
+				await downloadPiperVoice(voiceId, onProgress);
+			}
+		}
 		const session = new TtsSession({
 			voiceId,
 			progress: throttled,
@@ -350,8 +368,11 @@ export async function downloadPiperVoice(
 		throw new Error('Ez a böngésző nem támogatja a hangok helyi mentését.');
 	}
 	const { HF_BASE, PATH_MAP } = await import('@mintplex-labs/piper-tts-web');
-	const path = PATH_MAP[voiceId];
+	const customPath = CUSTOM_VOICE_PATHS[voiceId];
+	const path = customPath ?? PATH_MAP[voiceId];
 	if (!path) throw new Error('Ismeretlen Piper hangmodell.');
+	if (customPath) PATH_MAP[voiceId] = customPath;
+	const baseUrl = customPath ? CUSTOM_VOICE_BASE_URL : HF_BASE;
 	const throttled = makeThrottledProgress(onProgress);
 	const root = await rootPromise;
 	const dir = await root.getDirectoryHandle('piper', { create: true });
@@ -392,8 +413,8 @@ export async function downloadPiperVoice(
 	};
 
 	await Promise.all([
-		fetchAndStore(`${HF_BASE}/${path}`, true),
-		fetchAndStore(`${HF_BASE}/${path}.json`, false)
+		fetchAndStore(`${baseUrl}/${path}`, true),
+		fetchAndStore(`${baseUrl}/${path}.json`, false)
 	]);
 
 	const files = await listPiperOpfsFiles();

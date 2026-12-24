@@ -305,7 +305,6 @@
 				{@const isStored = storedVoices.has(activeSpec.id)}
 				{@const isPlaying = playingSampleId === activeSpec.id}
 				{@const isDownloading = downloadingVoiceId === activeSpec.id}
-				{@const pct = isDownloading && voiceProgress !== null ? Math.round(voiceProgress * 100) : null}
 
 				<div class="px-3.5 py-2.5">
 					<div class="flex items-center gap-2.5">
@@ -399,20 +398,6 @@
 						{/if}
 					</div>
 
-					{#if pct !== null}
-						<div class="mt-2">
-							<div class="flex items-center justify-between text-[11px] font-semibold text-stone-500 dark:text-stone-400">
-								<span>Modell letöltése…</span>
-								<span class="tabular-nums">{pct}%</span>
-							</div>
-							<div class="mt-1 h-1.5 overflow-hidden rounded-full bg-stone-100 dark:bg-white/10">
-								<div
-									class="h-full rounded-full bg-brand-500 transition-all duration-150"
-									style:width={`${pct}%`}
-								></div>
-							</div>
-						</div>
-					{/if}
 				</div>
 			{/each}
 		</div>
@@ -432,14 +417,16 @@
 			<div class="px-3.5 py-2.5">
 				<div class="flex items-center justify-between gap-2">
 					<div class="min-w-0">
-						<span class="block text-[13px] font-extrabold text-ink-900 dark:text-white">
+						<span class="text-[13px] font-extrabold text-ink-900 dark:text-white">
 							Alapmodell
 						</span>
-						<span class="block text-[11px] font-medium text-stone-400 dark:text-stone-500">
+						<span class="ml-1.5 text-[11px] font-semibold tabular-nums">
 							{#if phonemeStatus.coreCached}
-								Letöltve a böngészőbe
+								<span class="inline-flex items-center gap-0.5 text-emerald-600 dark:text-emerald-400">
+									<Check size={12} strokeWidth={3} aria-hidden="true" /> Letöltve
+								</span>
 							{:else}
-								~{PHONEME_CORE_SIZE_MB} MB
+								<span class="text-stone-400 dark:text-stone-500">~{PHONEME_CORE_SIZE_MB} MB</span>
 							{/if}
 						</span>
 					</div>
@@ -475,20 +462,6 @@
 					{/if}
 				</div>
 
-				{#if downloadingPhoneme === 'core' && coreDownloadPct !== null}
-					<div class="mt-2">
-						<div class="flex items-center justify-between text-[11px] font-semibold text-stone-500 dark:text-stone-400">
-							<span>Alapmodell letöltése…</span>
-							<span class="tabular-nums">{coreDownloadPct}%</span>
-						</div>
-						<div class="mt-1 h-1.5 overflow-hidden rounded-full bg-stone-100 dark:bg-white/10">
-							<div
-								class="h-full rounded-full bg-brand-500 transition-all duration-150"
-								style:width={`${coreDownloadPct}%`}
-							></div>
-						</div>
-					</div>
-				{/if}
 			</div>
 
 			{#each PHONEME_LANGUAGES as item (item.lang)}
@@ -542,24 +515,6 @@
 						{/if}
 					</div>
 
-					{#if isDownloading && phonemeProgress && pct !== null}
-						<div class="mt-2">
-							<div class="flex items-center justify-between text-[11px] font-semibold text-stone-500 dark:text-stone-400">
-								<span class="truncate pr-2">
-									{!phonemeStatus.coreCached && phonemeProgress.phase === 'downloading'
-										? 'Alapmodell + nyelv letöltése…'
-										: phaseLabel(phonemeProgress.phase)}
-								</span>
-								<span class="tabular-nums">{pct}%</span>
-							</div>
-							<div class="mt-1 h-1.5 overflow-hidden rounded-full bg-stone-100 dark:bg-white/10">
-								<div
-									class="h-full rounded-full bg-brand-500 transition-all duration-150"
-									style:width={`${pct}%`}
-								></div>
-							</div>
-						</div>
-					{/if}
 				</div>
 			{/each}
 		</div>

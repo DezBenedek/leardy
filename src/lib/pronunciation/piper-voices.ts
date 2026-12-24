@@ -80,13 +80,13 @@ export const PIPER_LANGUAGE_GROUPS: LanguageVoiceGroup[] = [
 		speechLang: 'de-DE',
 		voices: {
 			male: {
-				id: 'de_DE-thorsten-high',
+				id: 'de_DE-thorsten-medium',
 				label: 'thorsten',
-				quality: 'high',
+				quality: 'medium',
 				gender: 'male',
 				sampleText: 'Hallo, willkommen bei Leardy. Lass uns zusammen die Aussprache üben.',
-				sampleUrl: '/audio/piper-samples/de_DE-thorsten-high.mp3',
-				approxSizeMb: 109
+				sampleUrl: '/audio/piper-samples/de_DE-thorsten-medium.mp3',
+				approxSizeMb: 60
 			},
 			female: {
 				id: 'de_DE-ramona-low',
@@ -114,13 +114,13 @@ export const PIPER_LANGUAGE_GROUPS: LanguageVoiceGroup[] = [
 				approxSizeMb: 27
 			},
 			female: {
-				id: 'it_IT-paola-medium',
-				label: 'paola',
+				id: 'it_IT-serena-medium',
+				label: 'serena',
 				quality: 'medium',
 				gender: 'female',
 				sampleText: 'Ciao, benvenuto su Leardy. Esercitiamoci insieme nella pronuncia.',
-				sampleUrl: '/audio/piper-samples/it_IT-paola-medium.mp3',
-				approxSizeMb: 60
+				sampleUrl: '/audio/piper-samples/it_IT-serena-medium.mp3',
+				approxSizeMb: 61
 			}
 		}
 	}
