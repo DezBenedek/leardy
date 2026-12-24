@@ -6,6 +6,8 @@
 	import type { MicRecorder } from 'phoneme-engine/mic';
 	import { portal } from '$lib/components/SubjectPicker.svelte';
 	import { ensurePhonemeLanguage, isPhonemeLangLoaded } from '$lib/pronunciation/phoneme-coach';
+	import { speakWithPiper, stopPiperPlayback } from '$lib/pronunciation/piper-tts';
+	import { speechLangForPhonemeLang } from '$lib/pronunciation/piper-voices';
 
 	interface Props {
 		open: boolean;
@@ -29,6 +31,8 @@
 	let lastAudio = $state.raw<Float32Array | null>(null);
 	let lowVolume = $state(false);
 	let errorMsg = $state<string | null>(null);
+	let ttsBusy = $state(false);
+	let ttsPct = $state<number | null>(null);
 
 	let ready = $derived(!loading && coachReady);
 	let canClose = $derived(!scoring);
@@ -47,6 +51,7 @@
 
 	function close() {
 		if (!canClose) return;
+		stopPiperPlayback();
 		if (recording) {
 			mic?.cancel();
 			recording = false;
@@ -181,13 +186,21 @@
 		}
 	}
 
-	async function playReference(rate = 0.9) {
-		if (!browser || !word.trim()) return;
+	async function playReference() {
+		if (!browser || !word.trim() || ttsBusy) return;
+		ttsBusy = true;
+		ttsPct = null;
 		try {
-			const { speakReference } = await import('phoneme-engine/tts');
-			await speakReference(word.trim(), lang, rate);
+			await speakWithPiper(word.trim(), speechLangForPhonemeLang(lang), {
+				onProgress: (fraction) => {
+					ttsPct = fraction < 1 ? Math.round(fraction * 100) : null;
+				}
+			});
 		} catch (e) {
 			errorMsg = e instanceof Error ? e.message : 'Nem sikerült lejátszani a példát.';
+		} finally {
+			ttsBusy = false;
+			ttsPct = null;
 		}
 	}
 
@@ -257,10 +270,16 @@
 					<div class="mt-3 flex flex-wrap items-center justify-center gap-2">
 						<button
 							type="button"
-							onclick={() => void playReference(0.85)}
-							class="inline-flex h-9 items-center gap-1.5 rounded-full bg-stone-100 px-3.5 text-[13px] font-bold text-stone-600 transition hover:bg-stone-200 hover:text-ink-900 active:scale-95 dark:bg-white/10 dark:text-stone-200 dark:hover:bg-white/15 dark:hover:text-white"
+							disabled={ttsBusy}
+							onclick={() => void playReference()}
+							class="inline-flex h-9 items-center gap-1.5 rounded-full bg-stone-100 px-3.5 text-[13px] font-bold text-stone-600 transition hover:bg-stone-200 hover:text-ink-900 active:scale-95 disabled:opacity-60 dark:bg-white/10 dark:text-stone-200 dark:hover:bg-white/15 dark:hover:text-white"
 						>
-							<Volume2 size={15} aria-hidden="true" /> Hallgasd
+							{#if ttsBusy}
+								<LoaderCircle size={14} class="animate-spin" aria-hidden="true" />
+								<span>{ttsPct !== null ? `${ttsPct}%` : 'Hang…'}</span>
+							{:else}
+								<Volume2 size={15} aria-hidden="true" /> Hallgasd
+							{/if}
 						</button>
 						{#if lastAudio}
 							<button

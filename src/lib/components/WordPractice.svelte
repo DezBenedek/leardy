@@ -1,8 +1,10 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
 	import { browser } from '$app/environment';
-	import { Check, Lightbulb, Mic, RotateCcw, Undo2, Volume2, X } from '@lucide/svelte';
+	import { Check, Lightbulb, LoaderCircle, Mic, RotateCcw, Undo2, Volume2, X } from '@lucide/svelte';
 	import PronunciationModal from './pronunciation/PronunciationModal.svelte';
+	import { speakWithPiper } from '$lib/pronunciation/piper-tts';
+	import { phonemeLangForSpeechLang } from '$lib/pronunciation/piper-voices';
 	import type { QuizQuestion } from '$lib/curriculum/curriculum';
 	import type { SM2Mark } from '$lib/deck/sm2';
 	import { buildDailyWordQueue, buildWordQueue, gradeSM2, todayDay } from '$lib/deck/sm2';
@@ -71,8 +73,9 @@
 		queueLenBefore: number;
 	}
 	let undoStack = $state<UndoEntry[]>([]);
-	let canSpeak = $derived(browser && typeof window.speechSynthesis !== 'undefined' && !!speechLang);
-	let isEnglish = $derived(speechLang.toLowerCase().startsWith('en'));
+	let canSpeak = $derived(browser && !!speechLang);
+	let phonemeLang = $derived(phonemeLangForSpeechLang(speechLang));
+	let ttsBusy = $state(false);
 	let pronOpen = $state(false);
 	let pronWord = $state('');
 	let queue = $state<{ q: QuizQuestion; isNew?: boolean }[]>([]);
@@ -242,17 +245,14 @@
 		showInstant();
 	}
 
-	function speakText(text: string, e: Event) {
+	async function speakText(text: string, e: Event) {
 		e.stopPropagation();
-		if (!canSpeak || !text.trim()) return;
+		if (!canSpeak || !text.trim() || ttsBusy) return;
+		ttsBusy = true;
 		try {
-			window.speechSynthesis.cancel();
-			const utter = new SpeechSynthesisUtterance(text.trim());
-			utter.lang = speechLang;
-			utter.rate = 0.95;
-			window.speechSynthesis.speak(utter);
-		} catch {
-			// TTS nem támogatott
+			await speakWithPiper(text.trim(), speechLang);
+		} finally {
+			ttsBusy = false;
 		}
 	}
 
@@ -468,9 +468,10 @@
 											onpointerdown={(e) => e.stopPropagation()}
 											onpointerup={(e) => e.stopPropagation()}
 											aria-label="Kiejtés meghallgatása"
-											class="pointer-events-auto grid size-8 place-items-center rounded-full bg-stone-100 text-stone-500 transition hover:bg-stone-200 hover:text-ink-900 active:scale-95 dark:bg-white/10 dark:text-stone-300 dark:hover:bg-white/15 dark:hover:text-white"
+											disabled={ttsBusy}
+											class="pointer-events-auto grid size-8 place-items-center rounded-full bg-stone-100 text-stone-500 transition hover:bg-stone-200 hover:text-ink-900 active:scale-95 disabled:opacity-60 dark:bg-white/10 dark:text-stone-300 dark:hover:bg-white/15 dark:hover:text-white"
 										>
-											<Volume2 size={16} aria-hidden="true" />
+											{#if ttsBusy}<LoaderCircle size={15} class="animate-spin" aria-hidden="true" />{:else}<Volume2 size={16} aria-hidden="true" />{/if}
 										</button>
 									{/if}
 								</div>
@@ -483,7 +484,7 @@
 								>
 									{frontText}
 								</p>
-								{#if isEnglish && !swapped}
+								{#if phonemeLang && !swapped}
 									<button
 										type="button"
 										onclick={(e) => openPronunciation(frontText, e)}
@@ -536,9 +537,10 @@
 										onpointerdown={(e) => e.stopPropagation()}
 										onpointerup={(e) => e.stopPropagation()}
 										aria-label="Kiejtés meghallgatása"
-										class="absolute top-3.5 right-4 grid size-8 place-items-center rounded-full bg-white/15 text-white transition hover:bg-white/25 active:scale-95"
+										disabled={ttsBusy}
+										class="absolute top-3.5 right-4 grid size-8 place-items-center rounded-full bg-white/15 text-white transition hover:bg-white/25 active:scale-95 disabled:opacity-60"
 									>
-										<Volume2 size={16} aria-hidden="true" />
+										{#if ttsBusy}<LoaderCircle size={15} class="animate-spin" aria-hidden="true" />{:else}<Volume2 size={16} aria-hidden="true" />{/if}
 									</button>
 								{/if}
 								<p class="text-[11px] font-bold tracking-widest text-white/60 uppercase">{backLabel}</p>
@@ -548,7 +550,7 @@
 								>
 									{backText}
 								</p>
-								{#if isEnglish && swapped}
+								{#if phonemeLang && swapped}
 									<button
 										type="button"
 										onclick={(e) => openPronunciation(backText, e)}
@@ -650,9 +652,11 @@
 	</div>
 {/if}
 
-<PronunciationModal
-	open={pronOpen}
-	word={pronWord}
-	lang="en"
-	onClose={() => (pronOpen = false)}
-/>
+{#if phonemeLang}
+	<PronunciationModal
+		open={pronOpen}
+		word={pronWord}
+		lang={phonemeLang}
+		onClose={() => (pronOpen = false)}
+	/>
+{/if}

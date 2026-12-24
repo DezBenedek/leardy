@@ -1,7 +1,8 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
 	import { browser } from '$app/environment';
-	import { Check, RotateCcw, Volume2, X } from '@lucide/svelte';
+	import { Check, LoaderCircle, RotateCcw, Volume2, X } from '@lucide/svelte';
+	import { speakWithPiper } from '$lib/pronunciation/piper-tts';
 	import type { QuizQuestion } from '$lib/curriculum/curriculum';
 	import { buildDailyWordQueue, buildWordQueue, todayDay, type SM2Mark } from '$lib/deck/sm2';
 	import { answerOf, buildChoiceOptions, promptOf } from '$lib/deck/practice-modes';
@@ -53,7 +54,8 @@
 	let reviewed = $derived(Object.keys(outcomes).length);
 	let missed = $derived(reviewed - correctCount);
 	let pct = $derived(queue.length > 0 ? Math.round((Math.min(idx, queue.length) / queue.length) * 100) : 0);
-	let canSpeak = $derived(browser && typeof window.speechSynthesis !== 'undefined' && !!speechLang && !swapped);
+	let canSpeak = $derived(browser && !!speechLang && !swapped);
+	let ttsBusy = $state(false);
 
 	function deal(mode: 'all' | 'missed' = 'all') {
 		clearTimeout(autoTimer);
@@ -89,18 +91,15 @@
 		autoTimer = setTimeout(nextCard, ok ? 750 : 1900);
 	}
 
-	function speakPrompt() {
-		if (!canSpeak || !current) return;
+	async function speakPrompt() {
+		if (!canSpeak || !current || ttsBusy) return;
 		const text = promptOf(current, swapped).trim();
 		if (!text) return;
+		ttsBusy = true;
 		try {
-			window.speechSynthesis.cancel();
-			const utter = new SpeechSynthesisUtterance(text);
-			utter.lang = speechLang;
-			utter.rate = 0.95;
-			window.speechSynthesis.speak(utter);
-		} catch {
-			// TTS nem támogatott
+			await speakWithPiper(text, speechLang);
+		} finally {
+			ttsBusy = false;
 		}
 	}
 
@@ -158,10 +157,11 @@
 				<button
 					type="button"
 					onclick={speakPrompt}
+					disabled={ttsBusy}
 					aria-label="Kiejtés meghallgatása"
-					class="absolute top-3 right-3 grid size-8 place-items-center rounded-full bg-stone-100 text-stone-500 transition hover:bg-stone-200 hover:text-ink-900 dark:bg-white/10 dark:text-stone-300 dark:hover:bg-white/15 dark:hover:text-white"
+					class="absolute top-3 right-3 grid size-8 place-items-center rounded-full bg-stone-100 text-stone-500 transition hover:bg-stone-200 hover:text-ink-900 disabled:opacity-60 dark:bg-white/10 dark:text-stone-300 dark:hover:bg-white/15 dark:hover:text-white"
 				>
-					<Volume2 size={16} aria-hidden="true" />
+					{#if ttsBusy}<LoaderCircle size={15} class="animate-spin" aria-hidden="true" />{:else}<Volume2 size={16} aria-hidden="true" />{/if}
 				</button>
 			{/if}
 			<p class="text-[11px] font-bold tracking-widest text-stone-400 uppercase dark:text-stone-500">
