@@ -10,6 +10,7 @@ import type {
 export interface SegmentDetail {
 	index: number;
 	text: string;
+	phoneIndices: number[];
 	color: ScoreColor;
 	probPct: number;
 	status: SegmentStatus;
@@ -148,6 +149,7 @@ export function buildSegmentDetails(result: CoachingResult): SegmentDetail[] {
 		return {
 			index,
 			text: seg.text,
+			phoneIndices: seg.phoneIndices,
 			color: seg.color,
 			probPct: Math.round(seg.prob * 100),
 			status: seg.status,

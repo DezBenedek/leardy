@@ -19,15 +19,14 @@
 		ScoreColor,
 		WordCheckResult
 	} from 'phoneme-engine';
+	import { alignWordGraphemes } from 'phoneme-engine/core';
 	import { portal } from '$lib/components/SubjectPicker.svelte';
 	import {
 		buildPrioritizedTips,
 		buildPronunciationSummary,
 		buildSegmentDetails,
-		computeSyllableLevels,
 		formatIpaWithStress,
-		sanitizeTipText,
-		syllablePhonesIpa
+		sanitizeTipText
 	} from '$lib/pronunciation/feedback-utils';
 	import {
 		createStableMicRecorder,
@@ -100,13 +99,60 @@
 	let stressedSyllableIndex = $derived(targetSyllables.findIndex((s) => s.stress === 1));
 	let ipaWithStress = $derived(formatIpaWithStress(targetSyllables, wordCheck?.ipaPreview ?? null));
 
+	// A szó betűrészeire bontás felvétel előtt is, hogy a hangsúlycsík a jó szótag betűi alá kerüljön.
+	let previewSegments = $derived.by(() => {
+		if (!wordCheck || targetSyllables.length === 0) return [];
+		const phones = targetSyllables.flatMap((s) => s.phones.map((p) => ({ ipa: p.ipa, prob: 1, status: 'ok' as const })));
+		if (phones.length === 0) return [];
+		return alignWordGraphemes(word.trim(), phones, lang);
+	});
+
+	/** Melyik (cél) szótaghoz tartozik a fonéma a sorszáma alapján. */
+	function syllableIndexForPhone(phoneIndex: number): number {
+		if (phoneIndex < 0) return -1;
+		let acc = 0;
+		for (let i = 0; i < targetSyllables.length; i++) {
+			acc += targetSyllables[i].phones.length;
+			if (phoneIndex < acc) return i;
+		}
+		return targetSyllables.length - 1;
+	}
+
+	/**
+	 * A szó alatti hangsúlycsík egy szótaghoz: felvétel előtt sárga a várt hangsúly
+	 * helyén, jó hangsúlynál zöld, elcsúszásnál ott piros, ahol a rendszer érzékelte,
+	 * és sárga, ahová a hangsúlynak kellene kerülnie.
+	 */
+	function stressLineFor(sylIdx: number): { cls: string; title: string } | null {
+		if (sylIdx < 0) return null;
+		const count = result ? result.stress.syllables.length : targetSyllables.length;
+		if (count < 2) return null;
+		const expected = result ? (result.stress.expectedStressedIndex ?? stressedSyllableIndex) : stressedSyllableIndex;
+		if (!result) {
+			return sylIdx === expected ? { cls: 'bg-amber-400', title: 'Ide esik a hangsúly' } : null;
+		}
+		const heard = result.stress.heardStressedIndex ?? null;
+		if (!result.stress.issue) {
+			return sylIdx === expected ? { cls: 'bg-emerald-500', title: 'A hangsúly helye jó' } : null;
+		}
+		if (sylIdx === expected && heard !== null && heard !== expected) {
+			return { cls: 'bg-amber-400', title: 'Ide tedd a hangsúlyt' };
+		}
+		if (sylIdx === expected && (heard === expected || heard === null)) {
+			return { cls: 'bg-red-500', title: 'Ezen a szótagon gyenge volt a hangsúly' };
+		}
+		if (heard !== null && sylIdx === heard) {
+			return { cls: 'bg-red-500', title: 'Itt érzékelte a hangsúlyt' };
+		}
+		return null;
+	}
+
 	let summary = $derived(result ? buildPronunciationSummary(result) : null);
 	let segmentDetails = $derived(result ? buildSegmentDetails(result) : []);
 	let selectedSeg = $derived(
 		selectedSegIndex !== null ? (segmentDetails[selectedSegIndex] ?? null) : null
 	);
 	let visibleTips = $derived(result ? buildPrioritizedTips(result, segmentDetails, 3) : []);
-	let syllableLevels = $derived(computeSyllableLevels(result, lastAudio));
 
 	let oovWarnings = $derived.by<string[]>(() => {
 		const raw = result?.warnings?.length ? result.warnings : (wordCheck?.warnings ?? []);
@@ -495,20 +541,38 @@
 					{#if result && segmentDetails.length > 0}
 						<p class="font-display flex flex-wrap items-baseline justify-center text-[32px] leading-tight font-extrabold tracking-tight sm:text-[36px]">
 							{#each segmentDetails as seg (`${seg.index}-${seg.text}`)}
-								<button
-									type="button"
-									onclick={() => toggleSegment(seg.index)}
-									aria-pressed={selectedSegIndex === seg.index}
-									aria-label="{seg.text}: {seg.statusLabel}, {seg.probPct}%"
-									class={[
-										'rounded-md px-0.5 transition focus-visible:ring-2 focus-visible:ring-brand-500/50 focus-visible:outline-none',
-										segmentBtnClass(seg.color, selectedSegIndex === seg.index)
-									]}
-								>{seg.text}</button>
+								{@const line = stressLineFor(syllableIndexForPhone(seg.phoneIndices[0] ?? -1))}
+								<span class="relative inline-block pb-1.5" title={line?.title}>
+									<button
+										type="button"
+										onclick={() => toggleSegment(seg.index)}
+										aria-pressed={selectedSegIndex === seg.index}
+										aria-label="{seg.text}: {seg.statusLabel}, {seg.probPct}%"
+										class={[
+											'rounded-md px-0.5 transition focus-visible:ring-2 focus-visible:ring-brand-500/50 focus-visible:outline-none',
+											segmentBtnClass(seg.color, selectedSegIndex === seg.index)
+										]}
+									>{seg.text}</button>
+									{#if line}
+										<span aria-hidden="true" class={['absolute right-0.5 bottom-0.5 left-0.5 h-[3px] rounded-full', line.cls]}></span>
+									{/if}
+								</span>
 							{/each}
 						</p>
 						<p class="mt-1 text-[11px] font-medium text-stone-400 dark:text-stone-500">
 							Koppints egy részre a részletekért
+						</p>
+					{:else if previewSegments.length > 0}
+						<p class="font-display flex flex-wrap items-baseline justify-center text-[32px] leading-tight font-extrabold tracking-tight text-ink-900 sm:text-[36px] dark:text-white">
+							{#each previewSegments as seg, i (`${i}-${seg.text}`)}
+								{@const line = stressLineFor(syllableIndexForPhone(seg.phoneIndices[0] ?? -1))}
+								<span class="relative inline-block pb-1.5" title={line?.title}>
+									<span>{seg.text}</span>
+									{#if line}
+										<span aria-hidden="true" class={['absolute right-0 bottom-0.5 left-0 h-[3px] rounded-full', line.cls]}></span>
+									{/if}
+								</span>
+							{/each}
 						</p>
 					{:else}
 						<p class="font-display text-[32px] leading-tight font-extrabold tracking-tight text-balance text-ink-900 sm:text-[36px] dark:text-white">
@@ -609,29 +673,6 @@
 								></div>
 							</div>
 						</div>
-					{:else if !result && targetSyllables.length >= 2 && stressedSyllableIndex >= 0}
-						<div class="mt-4">
-							<div class="flex flex-wrap items-center justify-center gap-1.5">
-								{#each targetSyllables as syl, i (i)}
-									{#if i > 0}
-										<span class="text-stone-300 dark:text-stone-600">·</span>
-									{/if}
-									<span
-										class={[
-											'rounded-lg px-2 py-0.5 text-[13px] font-bold',
-											syl.stress === 1
-												? 'bg-brand-500/12 text-brand-700 ring-1 ring-brand-500/25 dark:text-brand-300'
-												: 'text-stone-500 dark:text-stone-400'
-										]}
-									>
-										{#if syl.stress === 1}ˈ{:else if syl.stress === 2}ˌ{/if}{syllablePhonesIpa(syl)}
-									</span>
-								{/each}
-							</div>
-							<p class="mt-1.5 text-[11px] font-semibold text-stone-400 dark:text-stone-500">
-								A főhangsúly a(z) {stressedSyllableIndex + 1}. szótagra esik
-							</p>
-						</div>
 					{/if}
 
 					{#if oovWarnings.length > 0 && !recording}
@@ -677,66 +718,6 @@
 								<AlertTriangle size={14} class="mt-0.5 shrink-0" aria-hidden="true" />
 								<span>Túl hangos volt a felvétel - lépj kicsit távolabb a mikrofontól!</span>
 							</p>
-						{/if}
-
-						{#if result.stress.syllables.length >= 2}
-							<div class="mt-3 rounded-xl bg-stone-50 px-3 py-2.5 dark:bg-white/5">
-								<p class="text-left text-[10px] font-extrabold tracking-wider text-stone-400 uppercase dark:text-stone-500">
-									Szótagok erőssége
-								</p>
-								<div class="mt-2 grid gap-2" style:grid-template-columns={`repeat(${Math.min(result.stress.syllables.length, 4)}, minmax(0, 1fr))`}>
-									{#each result.stress.syllables as syl, i (i)}
-										{@const expected = syl.stressExpected === 1}
-										{@const heardWrong =
-											result.stress.issue &&
-											result.stress.heardStressedIndex === i &&
-											result.stress.expectedStressedIndex !== i}
-										{@const label = syl.text || (targetSyllables[i] ? syllablePhonesIpa(targetSyllables[i]) : `${i + 1}.`)}
-										{@const barPct = syllableLevels[i] ?? 0}
-										<div
-											class={[
-												'rounded-lg px-2 py-1.5 text-center',
-												heardWrong
-													? 'bg-red-500/12 ring-1 ring-red-500/30'
-													: expected
-														? 'bg-brand-500/10 ring-1 ring-brand-500/25'
-														: 'bg-white/70 dark:bg-white/5'
-											]}
-										>
-											<p
-												class={[
-													'truncate text-[12px] leading-tight',
-													heardWrong
-														? 'font-extrabold text-red-700 dark:text-red-300'
-														: expected
-															? 'font-extrabold text-brand-700 dark:text-brand-300'
-															: 'font-semibold text-stone-500 dark:text-stone-400'
-												]}
-											>
-												{#if expected}ˈ{/if}{label}
-											</p>
-											<div class="mt-1.5 h-1.5 overflow-hidden rounded-full bg-stone-200 dark:bg-white/10" title="Relatív hangerő: {barPct}%">
-												<div
-													class={[
-														'h-full rounded-full transition-all',
-														heardWrong ? 'bg-red-500' : expected ? 'bg-brand-500' : 'bg-stone-400 dark:bg-stone-500'
-													]}
-													style:width={`${barPct}%`}
-												></div>
-											</div>
-											<p class="mt-1 text-[9px] font-bold text-stone-400 dark:text-stone-500">
-												{#if heardWrong}
-													így nyomtad
-												{:else if expected}
-													várt hangsúly
-												{:else}
-													gyenge
-												{/if}
-											</p>
-										</div>
-									{/each}
-								</div>
-							</div>
 						{/if}
 
 						{#if result.stress.issue && result.stress.tipHu}
