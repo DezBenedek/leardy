@@ -16,8 +16,15 @@ interface CachedSession {
 
 let activeSession: CachedSession | null = null;
 let currentAudio: HTMLAudioElement | null = null;
+let cancelCurrentAudio: (() => void) | null = null;
 const blobUrlCache = new Map<string, string>();
 const MAX_CACHED_CLIPS = 80;
+// A telepített onnxruntime-web verzióval egyező CDN útvonal (a piper-tts-web alapértelmezett 1.18.0-s URL-je 404-et ad).
+const PIPER_WASM_PATHS = {
+	onnxWasm: 'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.31.1/dist/',
+	piperData: 'https://cdn.jsdelivr.net/npm/@diffusionstudio/piper-wasm@1.0.0/build/piper_phonemize.data',
+	piperWasm: 'https://cdn.jsdelivr.net/npm/@diffusionstudio/piper-wasm@1.0.0/build/piper_phonemize.wasm'
+};
 
 export function selectedVoiceGender(lang: SupportedVoiceLang): VoiceGender {
 	const s = loadSettings();
@@ -31,6 +38,11 @@ export function selectedVoiceId(lang: SupportedVoiceLang, genderOverride?: Voice
 }
 
 export function stopPiperPlayback(): void {
+	if (cancelCurrentAudio) {
+		const done = cancelCurrentAudio;
+		cancelCurrentAudio = null;
+		done();
+	}
 	if (currentAudio) {
 		try {
 			currentAudio.pause();
@@ -75,7 +87,11 @@ async function getSession(
 	const throttled = makeThrottledProgress(onProgress);
 	const promise = (async () => {
 		const { TtsSession } = await import('@mintplex-labs/piper-tts-web');
-		const session = new TtsSession({ voiceId, progress: throttled });
+		const session = new TtsSession({
+			voiceId,
+			progress: throttled,
+			wasmPaths: PIPER_WASM_PATHS
+		});
 		await session.init();
 		return session;
 	})().catch((err) => {
@@ -120,19 +136,34 @@ async function playAudioUrl(url: string): Promise<void> {
 	const audio = new Audio(url);
 	currentAudio = audio;
 	await new Promise<void>((resolve, reject) => {
-		audio.onended = () => {
+		const finish = () => {
 			if (currentAudio === audio) currentAudio = null;
+			if (cancelCurrentAudio === finish) cancelCurrentAudio = null;
 			resolve();
 		};
+		cancelCurrentAudio = finish;
+		audio.onended = finish;
 		audio.onerror = () => {
 			if (currentAudio === audio) currentAudio = null;
+			if (cancelCurrentAudio === finish) cancelCurrentAudio = null;
 			reject(new Error('Nem sikerült lejátszani a hangot.'));
 		};
 		audio.play().catch((err) => {
-			if (currentAudio === audio) currentAudio = null;
+			if (currentAudio !== audio) {
+				resolve();
+				return;
+			}
+			currentAudio = null;
+			if (cancelCurrentAudio === finish) cancelCurrentAudio = null;
 			reject(err);
 		});
 	});
+}
+
+/** Rövid MP3 hangminta lejátszása a teljes modell letöltése nélkül. */
+export async function playVoiceSample(sampleUrl: string): Promise<void> {
+	if (!browser || !sampleUrl) return;
+	await playAudioUrl(sampleUrl);
 }
 
 /** Piper TTS lejátszás; ha a nyelv nem támogatott vagy hiba történik, biztonságos böngészős TTS tartalék. */

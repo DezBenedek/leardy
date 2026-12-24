@@ -1,7 +1,8 @@
 <script lang="ts">
 	import { browser } from '$app/environment';
-	import { Check, LoaderCircle, Trash2, Volume2 } from '@lucide/svelte';
+	import { Check, Download, LoaderCircle, Trash2, Volume2 } from '@lucide/svelte';
 	import type { VoiceId } from '@mintplex-labs/piper-tts-web';
+	import type { LoadProgress } from 'phoneme-engine';
 	import type { AppSettings } from '$lib/state/settings';
 	import { saveSettings } from '$lib/state/settings';
 	import { toast } from '$lib/state/toast.svelte';
@@ -11,17 +12,37 @@
 		type VoiceGender
 	} from '$lib/pronunciation/piper-voices';
 	import {
+		downloadPiperVoice,
 		listStoredPiperVoices,
+		playVoiceSample,
 		removePiperVoice,
-		speakWithPiper
+		stopPiperPlayback
 	} from '$lib/pronunciation/piper-tts';
+	import {
+		PHONEME_CORE_SIZE_MB,
+		PHONEME_LANGUAGES,
+		clearAllPhonemeCache,
+		ensurePhonemeLanguage,
+		getPhonemeCacheStatus,
+		removePhonemeLanguage,
+		type PhonemeCacheStatus
+	} from '$lib/pronunciation/phoneme-coach';
 
 	let { settings }: { settings: AppSettings } = $props();
 
 	let storedVoices = $state(new Set<VoiceId>());
-	let testingLang = $state<SupportedVoiceLang | null>(null);
-	let downloadProgress = $state<Record<string, number>>({});
-	let removingId = $state<VoiceId | null>(null);
+	let playingSampleId = $state<VoiceId | null>(null);
+	let downloadingVoiceId = $state<VoiceId | null>(null);
+	let voiceProgress = $state<number | null>(null);
+	let removingVoiceId = $state<VoiceId | null>(null);
+
+	let phonemeStatus = $state<PhonemeCacheStatus>({
+		coreCached: false,
+		languages: { en: false, de: false, it: false }
+	});
+	let downloadingPhoneme = $state<SupportedVoiceLang | null>(null);
+	let phonemeProgress = $state<LoadProgress | null>(null);
+	let removingPhoneme = $state<SupportedVoiceLang | 'all' | null>(null);
 
 	function genderOf(lang: SupportedVoiceLang): VoiceGender {
 		if (lang === 'de') return settings.aiVoiceDe;
@@ -36,164 +57,397 @@
 		saveSettings($state.snapshot(settings));
 	}
 
-	async function refreshStored() {
+	async function refreshAll() {
 		if (!browser) return;
-		const list = await listStoredPiperVoices();
-		storedVoices = new Set(list);
+		const [voices, pStatus] = await Promise.all([
+			listStoredPiperVoices(),
+			getPhonemeCacheStatus()
+		]);
+		storedVoices = new Set(voices);
+		phonemeStatus = pStatus;
 	}
 
 	$effect(() => {
-		void refreshStored();
+		void refreshAll();
+		return () => {
+			stopPiperPlayback();
+		};
 	});
 
-	async function previewVoice(lang: SupportedVoiceLang) {
-		if (testingLang) return;
-		const group = PIPER_LANGUAGE_GROUPS.find((g) => g.lang === lang);
-		if (!group) return;
-		const gender = genderOf(lang);
-		const spec = group.voices[gender];
-		testingLang = lang;
-		if (!storedVoices.has(spec.id)) {
-			downloadProgress = { ...downloadProgress, [spec.id]: 0.02 };
+	async function playSample(voiceId: VoiceId, sampleUrl: string) {
+		if (playingSampleId === voiceId) {
+			stopPiperPlayback();
+			playingSampleId = null;
+			return;
 		}
+		playingSampleId = voiceId;
 		try {
-			await speakWithPiper(spec.sampleText, group.speechLang, {
-				gender,
-				fallbackToBrowser: false,
-				onProgress: (fraction) => {
-					downloadProgress = { ...downloadProgress, [spec.id]: fraction };
-				}
-			});
-			await refreshStored();
+			await playVoiceSample(sampleUrl);
 		} catch (e) {
 			toast.error(
 				'Nem sikerült lejátszani a hangmintát',
-				e instanceof Error ? e.message : 'Ellenőrizd az internetkapcsolatot!'
+				e instanceof Error ? e.message : 'Próbáld újra később!'
 			);
 		} finally {
-			testingLang = null;
-			const next = { ...downloadProgress };
-			delete next[spec.id];
-			downloadProgress = next;
+			if (playingSampleId === voiceId) playingSampleId = null;
 		}
 	}
 
-	async function deleteStoredVoice(voiceId: VoiceId) {
-		if (removingId || testingLang) return;
-		removingId = voiceId;
+	async function downloadVoice(voiceId: VoiceId) {
+		if (downloadingVoiceId || removingVoiceId) return;
+		downloadingVoiceId = voiceId;
+		voiceProgress = 0.02;
+		try {
+			await downloadPiperVoice(voiceId, (fraction) => {
+				voiceProgress = fraction;
+			});
+			await refreshAll();
+			toast.success('Felolvasó hang letöltve.');
+		} catch (e) {
+			toast.error(
+				'Nem sikerült letölteni a hangot',
+				e instanceof Error ? e.message : 'Ellenőrizd az internetkapcsolatot!'
+			);
+		} finally {
+			downloadingVoiceId = null;
+			voiceProgress = null;
+		}
+	}
+
+	async function deleteVoice(voiceId: VoiceId) {
+		if (downloadingVoiceId || removingVoiceId) return;
+		removingVoiceId = voiceId;
 		try {
 			await removePiperVoice(voiceId);
-			await refreshStored();
+			await refreshAll();
 			toast.success('Hang törölve a helyi tárhelyből.');
 		} catch {
 			toast.error('Nem sikerült törölni a hangot.');
 		} finally {
-			removingId = null;
+			removingVoiceId = null;
 		}
+	}
+
+	let lastPhonemeAt = 0;
+	let lastPhonemePct = -1;
+	let lastPhonemePhase = '';
+
+	function updatePhonemeProgress(p: LoadProgress) {
+		const now = performance.now();
+		const pct = Math.round(p.fraction * 100);
+		if (
+			p.phase !== lastPhonemePhase ||
+			pct === 100 ||
+			(now - lastPhonemeAt >= 120 && pct !== lastPhonemePct)
+		) {
+			lastPhonemeAt = now;
+			lastPhonemePct = pct;
+			lastPhonemePhase = p.phase;
+			phonemeProgress = p;
+		}
+	}
+
+	async function downloadPhoneme(lang: SupportedVoiceLang) {
+		if (downloadingPhoneme || removingPhoneme) return;
+		downloadingPhoneme = lang;
+		lastPhonemeAt = 0;
+		lastPhonemePct = -1;
+		lastPhonemePhase = '';
+		phonemeProgress = {
+			lang,
+			file: 'Előkészítés…',
+			phase: 'downloading',
+			loaded: 0,
+			total: 1,
+			fraction: 0.02
+		};
+		try {
+			await ensurePhonemeLanguage(lang, updatePhonemeProgress);
+			await refreshAll();
+			toast.success('Fonéma analizáló modell letöltve.');
+		} catch (e) {
+			toast.error(
+				'Nem sikerült letölteni a modellt',
+				e instanceof Error ? e.message : 'Ellenőrizd az internetkapcsolatot!'
+			);
+		} finally {
+			downloadingPhoneme = null;
+			phonemeProgress = null;
+		}
+	}
+
+	async function deletePhoneme(lang: SupportedVoiceLang) {
+		if (downloadingPhoneme || removingPhoneme) return;
+		removingPhoneme = lang;
+		try {
+			await removePhonemeLanguage(lang);
+			await refreshAll();
+			toast.success('Nyelvi modell törölve.');
+		} catch {
+			toast.error('Nem sikerült törölni a nyelvi modellt.');
+		} finally {
+			removingPhoneme = null;
+		}
+	}
+
+	async function deleteAllPhoneme() {
+		if (downloadingPhoneme || removingPhoneme) return;
+		removingPhoneme = 'all';
+		try {
+			await clearAllPhonemeCache();
+			await refreshAll();
+			toast.success('Fonéma analizáló tárhely kiürítve.');
+		} catch {
+			toast.error('Nem sikerült törölni a modelleket.');
+		} finally {
+			removingPhoneme = null;
+		}
+	}
+
+	function phaseLabel(phase: LoadProgress['phase']): string {
+		if (phase === 'initializing') return 'Inicializálás…';
+		if (phase === 'cache') return 'Betöltés gyorsítótárból…';
+		return 'Letöltés…';
 	}
 </script>
 
-<p class="mt-1 text-[13px] leading-relaxed text-stone-500 dark:text-stone-400">
-	Válaszd ki a kiejtéshez és a felolvasáshoz használt Piper TTS hangokat. Az első használatkor a modell egyszer letöltődik a böngészőbe, utána offline is működik.
-</p>
-
-<div class="mt-4 space-y-3 pb-2">
-	{#each PIPER_LANGUAGE_GROUPS as group (group.lang)}
-		{@const activeGender = genderOf(group.lang)}
-		{@const activeSpec = group.voices[activeGender]}
-		{@const isStored = storedVoices.has(activeSpec.id)}
-		{@const isBusy = testingLang === group.lang}
-		{@const pct = downloadProgress[activeSpec.id]}
-
-		<section class="rounded-2xl border border-stone-200 bg-white p-3.5 dark:border-white/10 dark:bg-stone-900">
-			<div class="flex items-center justify-between gap-2">
-				<h3 class="font-display text-[15px] font-extrabold text-ink-900 dark:text-white">
-					{group.title}
-				</h3>
-				<span class="text-[11px] font-bold text-stone-400 tabular-nums dark:text-stone-500">
-					{#if isStored}
-						<span class="inline-flex items-center gap-1 text-emerald-600 dark:text-emerald-400">
-							<Check size={12} strokeWidth={3} aria-hidden="true" /> Letöltve
-						</span>
-					{:else}
-						~{activeSpec.approxSizeMb} MB
-					{/if}
-				</span>
-			</div>
-
-			<div
-				role="group"
-				aria-label={`${group.title} hangválasztás`}
-				class="mt-2.5 grid grid-cols-2 gap-1.5 rounded-2xl bg-stone-100 p-1 dark:bg-white/10"
+<div class="mt-2 space-y-5 pb-2">
+	<section aria-labelledby="ai-voices-heading">
+		<div class="mb-2 flex items-baseline justify-between gap-2 px-1">
+			<h3
+				id="ai-voices-heading"
+				class="text-[12px] font-extrabold tracking-wider text-stone-400 uppercase dark:text-stone-500"
 			>
-				{#each (['male', 'female'] as const) as gender (gender)}
-					{@const spec = group.voices[gender]}
-					{@const selected = activeGender === gender}
-					<button
-						type="button"
-						aria-pressed={selected}
-						onclick={() => setGender(group.lang, gender)}
-						class={[
-							'rounded-xl px-2.5 py-2 text-left transition active:scale-[0.98] motion-reduce:transition-none',
-							selected
-								? 'bg-white text-ink-900 shadow-sm dark:bg-stone-800 dark:text-white'
-								: 'text-stone-500 hover:text-ink-900 dark:text-stone-400 dark:hover:text-white'
-						]}
-					>
-						<span class="block text-[13px] leading-tight font-extrabold">
-							{gender === 'male' ? 'Férfi' : 'Nő'}
-						</span>
-						<span class="mt-0.5 block truncate text-[11px] font-medium opacity-75">
-							{spec.label} [{spec.quality}]
-						</span>
-					</button>
-				{/each}
-			</div>
+				Felolvasók
+			</h3>
+			<span class="text-[11px] font-medium text-stone-400 dark:text-stone-500">
+				MP3 minta, letöltés nélkül
+			</span>
+		</div>
 
-			{#if pct !== undefined && !isStored}
-				<div class="mt-2.5">
-					<div class="flex items-center justify-between text-[11px] font-semibold text-stone-500 dark:text-stone-400">
-						<span>Hang letöltése…</span>
-						<span class="tabular-nums">{Math.round(pct * 100)}%</span>
-					</div>
-					<div class="mt-1 h-1.5 overflow-hidden rounded-full bg-stone-100 dark:bg-white/10">
+		<div class="divide-y divide-stone-100 rounded-2xl border border-stone-200 bg-white dark:divide-white/10 dark:border-white/10 dark:bg-stone-900">
+			{#each PIPER_LANGUAGE_GROUPS as group (group.lang)}
+				{@const activeGender = genderOf(group.lang)}
+				{@const activeSpec = group.voices[activeGender]}
+				{@const isStored = storedVoices.has(activeSpec.id)}
+				{@const isPlaying = playingSampleId === activeSpec.id}
+				{@const isDownloading = downloadingVoiceId === activeSpec.id}
+				{@const pct = isDownloading && voiceProgress !== null ? Math.round(voiceProgress * 100) : null}
+
+				<div class="px-3.5 py-2.5">
+					<div class="flex items-center gap-2.5">
+						<div class="min-w-0 flex-1">
+							<div class="flex items-center gap-1.5">
+								<span class="text-[14px] font-extrabold text-ink-900 dark:text-white">
+									{group.title}
+								</span>
+								{#if isStored}
+									<Check size={13} strokeWidth={3} class="shrink-0 text-emerald-500" aria-label="Letöltve" />
+								{/if}
+							</div>
+							<span class="block truncate text-[11px] font-medium text-stone-400 dark:text-stone-500">
+								{activeSpec.label} [{activeSpec.quality}]{isStored ? '' : ` · ~${activeSpec.approxSizeMb} MB`}
+							</span>
+						</div>
+
 						<div
-							class="h-full rounded-full bg-brand-500 transition-all duration-150"
-							style:width={`${Math.round(pct * 100)}%`}
-						></div>
+							role="group"
+							aria-label={`${group.title} hangválasztás`}
+							class="inline-flex shrink-0 rounded-xl bg-stone-100 p-0.5 dark:bg-white/10"
+						>
+							{#each (['male', 'female'] as const) as gender (gender)}
+								{@const selected = activeGender === gender}
+								<button
+									type="button"
+									aria-pressed={selected}
+									onclick={() => setGender(group.lang, gender)}
+									class={[
+										'h-7 rounded-[10px] px-2.5 text-[12px] font-bold transition active:scale-[0.97] motion-reduce:transition-none',
+										selected
+											? 'bg-white text-ink-900 shadow-sm dark:bg-stone-800 dark:text-white'
+											: 'text-stone-500 hover:text-ink-900 dark:text-stone-400 dark:hover:text-white'
+									]}
+								>
+									{gender === 'male' ? 'Férfi' : 'Nő'}
+								</button>
+							{/each}
+						</div>
+
+						<button
+							type="button"
+							onclick={() => void playSample(activeSpec.id, activeSpec.sampleUrl)}
+							aria-label={`${group.title} hangminta lejátszása`}
+							title="Próba (MP3 minta)"
+							class={[
+								'grid size-8 shrink-0 place-items-center rounded-xl transition active:scale-95',
+								isPlaying
+									? 'bg-brand-500 text-white'
+									: 'bg-stone-100 text-ink-900 hover:bg-stone-200 dark:bg-white/10 dark:text-white dark:hover:bg-white/15'
+							]}
+						>
+							<Volume2 size={15} class={isPlaying ? 'animate-pulse' : ''} aria-hidden="true" />
+						</button>
+
+						{#if isStored}
+							<button
+								type="button"
+								disabled={downloadingVoiceId !== null || removingVoiceId !== null}
+								onclick={() => void deleteVoice(activeSpec.id)}
+								aria-label={`${group.title} hang törlése`}
+								title="Letöltött hang törlése"
+								class="grid size-8 shrink-0 place-items-center rounded-xl text-stone-400 transition hover:bg-red-50 hover:text-red-600 disabled:opacity-40 dark:text-stone-500 dark:hover:bg-red-500/15 dark:hover:text-red-400"
+							>
+								<Trash2 size={15} aria-hidden="true" />
+							</button>
+						{:else}
+							<button
+								type="button"
+								disabled={downloadingVoiceId !== null || removingVoiceId !== null}
+								onclick={() => void downloadVoice(activeSpec.id)}
+								aria-label={`${group.title} hang letöltése`}
+								title={`Letöltés (~${activeSpec.approxSizeMb} MB)`}
+								class="grid size-8 shrink-0 place-items-center rounded-xl bg-stone-100 text-stone-600 transition hover:bg-stone-200 hover:text-ink-900 active:scale-95 disabled:opacity-40 dark:bg-white/10 dark:text-stone-300 dark:hover:bg-white/15 dark:hover:text-white"
+							>
+								{#if isDownloading}
+									<LoaderCircle size={15} class="animate-spin" aria-hidden="true" />
+								{:else}
+									<Download size={15} aria-hidden="true" />
+								{/if}
+							</button>
+						{/if}
 					</div>
-				</div>
-			{/if}
 
-			<div class="mt-2.5 flex items-center gap-2">
-				<button
-					type="button"
-					disabled={testingLang !== null}
-					onclick={() => void previewVoice(group.lang)}
-					class="inline-flex h-9 flex-1 items-center justify-center gap-1.5 rounded-xl bg-stone-100 px-3 text-[13px] font-bold text-ink-900 transition hover:bg-stone-200 active:scale-[0.98] disabled:opacity-50 dark:bg-white/10 dark:text-white dark:hover:bg-white/15"
-				>
-					{#if isBusy}
-						<LoaderCircle size={15} class="animate-spin" aria-hidden="true" />
-						<span>{pct !== undefined && !isStored ? 'Letöltés…' : 'Lejátszás…'}</span>
-					{:else}
-						<Volume2 size={15} aria-hidden="true" />
-						<span>Próba</span>
+					{#if pct !== null}
+						<div class="mt-2">
+							<div class="flex items-center justify-between text-[11px] font-semibold text-stone-500 dark:text-stone-400">
+								<span>Modell letöltése…</span>
+								<span class="tabular-nums">{pct}%</span>
+							</div>
+							<div class="mt-1 h-1.5 overflow-hidden rounded-full bg-stone-100 dark:bg-white/10">
+								<div
+									class="h-full rounded-full bg-brand-500 transition-all duration-150"
+									style:width={`${pct}%`}
+								></div>
+							</div>
+						</div>
 					{/if}
-				</button>
+				</div>
+			{/each}
+		</div>
+	</section>
 
-				{#if isStored}
+	<section aria-labelledby="ai-phoneme-heading">
+		<div class="mb-2 flex items-baseline justify-between gap-2 px-1">
+			<h3
+				id="ai-phoneme-heading"
+				class="text-[12px] font-extrabold tracking-wider text-stone-400 uppercase dark:text-stone-500"
+			>
+				Fonéma analizáló
+			</h3>
+			<span class="text-[11px] font-medium text-stone-400 dark:text-stone-500">
+				Kiejtés értékelése
+			</span>
+		</div>
+
+		<div class="divide-y divide-stone-100 rounded-2xl border border-stone-200 bg-white dark:divide-white/10 dark:border-white/10 dark:bg-stone-900">
+			<div class="flex items-center justify-between gap-2 px-3.5 py-2.5">
+				<div class="min-w-0">
+					<span class="block text-[13px] font-extrabold text-ink-900 dark:text-white">
+						Alapmodell
+					</span>
+					<span class="block text-[11px] font-medium text-stone-400 dark:text-stone-500">
+						{#if phonemeStatus.coreCached}
+							Letöltve a böngészőbe
+						{:else}
+							~{PHONEME_CORE_SIZE_MB} MB (egyszeri letöltés az első nyelvvel)
+						{/if}
+					</span>
+				</div>
+
+				{#if phonemeStatus.coreCached}
 					<button
 						type="button"
-						disabled={removingId === activeSpec.id || testingLang !== null}
-						onclick={() => void deleteStoredVoice(activeSpec.id)}
-						aria-label={`${group.title} hang törlése`}
-						title="Letöltött hang törlése"
-						class="grid size-9 shrink-0 place-items-center rounded-xl text-stone-400 transition hover:bg-red-50 hover:text-red-600 disabled:opacity-40 dark:text-stone-500 dark:hover:bg-red-500/15 dark:hover:text-red-400"
+						disabled={downloadingPhoneme !== null || removingPhoneme !== null}
+						onclick={() => void deleteAllPhoneme()}
+						class="inline-flex h-8 shrink-0 items-center gap-1 rounded-xl px-2.5 text-[12px] font-bold text-stone-500 transition hover:bg-red-50 hover:text-red-600 disabled:opacity-40 dark:text-stone-400 dark:hover:bg-red-500/15 dark:hover:text-red-400"
 					>
-						<Trash2 size={16} aria-hidden="true" />
+						<Trash2 size={14} aria-hidden="true" />
+						<span>Összes törlése</span>
 					</button>
+				{:else}
+					<span class="shrink-0 text-[11px] font-bold text-stone-400 tabular-nums dark:text-stone-500">
+						~{PHONEME_CORE_SIZE_MB} MB
+					</span>
 				{/if}
 			</div>
-		</section>
-	{/each}
+
+			{#each PHONEME_LANGUAGES as item (item.lang)}
+				{@const cached = phonemeStatus.languages[item.lang]}
+				{@const isDownloading = downloadingPhoneme === item.lang}
+				{@const pct = isDownloading && phonemeProgress ? Math.round(phonemeProgress.fraction * 100) : null}
+
+				<div class="px-3.5 py-2.5">
+					<div class="flex items-center gap-2.5">
+						<div class="min-w-0 flex-1">
+							<span class="text-[14px] font-extrabold text-ink-900 dark:text-white">
+								{item.title}
+							</span>
+							<span class="ml-1.5 text-[11px] font-semibold tabular-nums">
+								{#if cached}
+									<span class="inline-flex items-center gap-0.5 text-emerald-600 dark:text-emerald-400">
+										<Check size={12} strokeWidth={3} aria-hidden="true" /> Letöltve
+									</span>
+								{:else}
+									<span class="text-stone-400 dark:text-stone-500">~{item.approxSizeMb} MB</span>
+								{/if}
+							</span>
+						</div>
+
+						{#if cached}
+							<button
+								type="button"
+								disabled={downloadingPhoneme !== null || removingPhoneme !== null}
+								onclick={() => void deletePhoneme(item.lang)}
+								aria-label={`${item.title} fonéma modell törlése`}
+								title="Nyelvi modell törlése"
+								class="grid size-8 shrink-0 place-items-center rounded-xl text-stone-400 transition hover:bg-red-50 hover:text-red-600 disabled:opacity-40 dark:text-stone-500 dark:hover:bg-red-500/15 dark:hover:text-red-400"
+							>
+								<Trash2 size={15} aria-hidden="true" />
+							</button>
+						{:else}
+							<button
+								type="button"
+								disabled={downloadingPhoneme !== null || removingPhoneme !== null}
+								onclick={() => void downloadPhoneme(item.lang)}
+								class="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-xl bg-stone-100 px-3 text-[12px] font-bold text-ink-900 transition hover:bg-stone-200 active:scale-[0.97] disabled:opacity-40 dark:bg-white/10 dark:text-white dark:hover:bg-white/15"
+							>
+								{#if isDownloading}
+									<LoaderCircle size={14} class="animate-spin" aria-hidden="true" />
+									<span class="tabular-nums">{pct ?? 0}%</span>
+								{:else}
+									<Download size={14} aria-hidden="true" />
+									<span>Letöltés</span>
+								{/if}
+							</button>
+						{/if}
+					</div>
+
+					{#if isDownloading && phonemeProgress && pct !== null}
+						<div class="mt-2">
+							<div class="flex items-center justify-between text-[11px] font-semibold text-stone-500 dark:text-stone-400">
+								<span class="truncate pr-2">{phaseLabel(phonemeProgress.phase)}</span>
+								<span class="tabular-nums">{pct}%</span>
+							</div>
+							<div class="mt-1 h-1.5 overflow-hidden rounded-full bg-stone-100 dark:bg-white/10">
+								<div
+									class="h-full rounded-full bg-brand-500 transition-all duration-150"
+									style:width={`${pct}%`}
+								></div>
+							</div>
+						</div>
+					{/if}
+				</div>
+			{/each}
+		</div>
+	</section>
 </div>

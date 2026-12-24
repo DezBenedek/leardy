@@ -1,6 +1,26 @@
 import { browser } from '$app/environment';
 import type { Lang, LoadProgress, PhonemeCoach } from 'phoneme-engine';
 
+export const PHONEME_CACHE_NAME = 'phoneme-engine-v1';
+export const PHONEME_CORE_SIZE_MB = 80;
+
+export interface PhonemeLanguageInfo {
+	lang: 'en' | 'de' | 'it';
+	title: string;
+	approxSizeMb: number;
+}
+
+export const PHONEME_LANGUAGES: PhonemeLanguageInfo[] = [
+	{ lang: 'en', title: 'Angol', approxSizeMb: 11 },
+	{ lang: 'de', title: 'Német', approxSizeMb: 13 },
+	{ lang: 'it', title: 'Olasz', approxSizeMb: 5 }
+];
+
+export interface PhonemeCacheStatus {
+	coreCached: boolean;
+	languages: Record<'en' | 'de' | 'it', boolean>;
+}
+
 let sharedCoach: PhonemeCoach | null = null;
 const loadedLangs = new Set<Lang>();
 const loadingPromises = new Map<Lang, Promise<void>>();
@@ -8,6 +28,74 @@ const loadingPromises = new Map<Lang, Promise<void>>();
 export function getPhonemeAssetBaseUrl(): string {
 	const custom = import.meta.env.VITE_PHONEME_ASSETS_URL as string | undefined;
 	return (custom && custom.trim() ? custom.trim() : '/phoneme-assets').replace(/\/+$/, '');
+}
+
+function absoluteAssetBaseUrl(): string {
+	const base = getPhonemeAssetBaseUrl();
+	if (!browser) return base;
+	return new URL(base, window.location.href).href.replace(/\/+$/, '');
+}
+
+function resetSharedCoach(): void {
+	try {
+		sharedCoach?.destroy();
+	} catch {
+		// figyelmen kívül hagyva
+	}
+	sharedCoach = null;
+	loadedLangs.clear();
+}
+
+export async function getPhonemeCacheStatus(): Promise<PhonemeCacheStatus> {
+	const empty: PhonemeCacheStatus = {
+		coreCached: false,
+		languages: { en: false, de: false, it: false }
+	};
+	if (!browser || typeof caches === 'undefined') return empty;
+	try {
+		const cache = await caches.open(PHONEME_CACHE_NAME);
+		const base = absoluteAssetBaseUrl();
+		const lexFile = (l: 'en' | 'de' | 'it') => `${base}/lex/${l}.tsv.gz`;
+		const [modelHit, wasmHit, enHit, deHit, itHit, enLex, deLex, itLex] = await Promise.all([
+			cache.match(`${base}/models/model.q4.scoring.onnx`),
+			cache.match(`${base}/wasm/pronunciada-wasm-main.wasm`),
+			cache.match(`${base}/models/pronunciada-en.bin`),
+			cache.match(`${base}/models/pronunciada-de.bin`),
+			cache.match(`${base}/models/pronunciada-it.bin`),
+			cache.match(lexFile('en')),
+			cache.match(lexFile('de')),
+			cache.match(lexFile('it'))
+		]);
+		return {
+			coreCached: Boolean(modelHit && wasmHit),
+			languages: {
+				en: Boolean(enHit && enLex),
+				de: Boolean(deHit && deLex),
+				it: Boolean(itHit && itLex)
+			}
+		};
+	} catch {
+		return empty;
+	}
+}
+
+export async function removePhonemeLanguage(lang: 'en' | 'de' | 'it'): Promise<void> {
+	if (!browser || typeof caches === 'undefined') return;
+	resetSharedCoach();
+	const cache = await caches.open(PHONEME_CACHE_NAME);
+	const base = absoluteAssetBaseUrl();
+	await Promise.all([
+		cache.delete(`${base}/models/pronunciada-${lang}.bin`),
+		cache.delete(`${base}/adapters/${lang}.json`),
+		cache.delete(`${base}/adapters/${lang}.f32`),
+		cache.delete(`${base}/lex/${lang}.tsv.gz`)
+	]);
+}
+
+export async function clearAllPhonemeCache(): Promise<void> {
+	if (!browser || typeof caches === 'undefined') return;
+	resetSharedCoach();
+	await caches.delete(PHONEME_CACHE_NAME);
 }
 
 export async function getSharedPhonemeCoach(): Promise<PhonemeCoach> {
@@ -41,13 +129,7 @@ export async function ensurePhonemeLanguage(
 		})
 		.catch((err) => {
 			// Hibánál ne maradjon bent sérült worker-példány újrapróbáláskor.
-			try {
-				sharedCoach?.destroy();
-			} catch {
-				// figyelmen kívül hagyva
-			}
-			sharedCoach = null;
-			loadedLangs.clear();
+			resetSharedCoach();
 			throw err;
 		})
 		.finally(() => {

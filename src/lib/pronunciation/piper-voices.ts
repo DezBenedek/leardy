@@ -10,6 +10,7 @@ export interface PiperVoiceSpec {
 	quality: string;
 	gender: VoiceGender;
 	sampleText: string;
+	sampleUrl: string;
 	approxSizeMb: number;
 }
 
@@ -33,6 +34,7 @@ export const PIPER_LANGUAGE_GROUPS: LanguageVoiceGroup[] = [
 				quality: 'medium',
 				gender: 'male',
 				sampleText: 'Hello, welcome to Leardy. Let us practice pronunciation together.',
+				sampleUrl: '/audio/piper-samples/en_GB-northern_english_male-medium.mp3',
 				approxSizeMb: 60
 			},
 			female: {
@@ -41,6 +43,7 @@ export const PIPER_LANGUAGE_GROUPS: LanguageVoiceGroup[] = [
 				quality: 'medium',
 				gender: 'female',
 				sampleText: 'Hello, welcome to Leardy. Let us practice pronunciation together.',
+				sampleUrl: '/audio/piper-samples/en_GB-alba-medium.mp3',
 				approxSizeMb: 60
 			}
 		}
@@ -56,6 +59,7 @@ export const PIPER_LANGUAGE_GROUPS: LanguageVoiceGroup[] = [
 				quality: 'high',
 				gender: 'male',
 				sampleText: 'Hallo, willkommen bei Leardy. Lass uns zusammen die Aussprache üben.',
+				sampleUrl: '/audio/piper-samples/de_DE-thorsten-high.mp3',
 				approxSizeMb: 109
 			},
 			female: {
@@ -64,6 +68,7 @@ export const PIPER_LANGUAGE_GROUPS: LanguageVoiceGroup[] = [
 				quality: 'low',
 				gender: 'female',
 				sampleText: 'Hallo, willkommen bei Leardy. Lass uns zusammen die Aussprache üben.',
+				sampleUrl: '/audio/piper-samples/de_DE-ramona-low.mp3',
 				approxSizeMb: 60
 			}
 		}
@@ -79,6 +84,7 @@ export const PIPER_LANGUAGE_GROUPS: LanguageVoiceGroup[] = [
 				quality: 'x_low',
 				gender: 'male',
 				sampleText: 'Ciao, benvenuto su Leardy. Esercitiamoci insieme nella pronuncia.',
+				sampleUrl: '/audio/piper-samples/it_IT-riccardo-x_low.mp3',
 				approxSizeMb: 27
 			},
 			female: {
@@ -87,6 +93,7 @@ export const PIPER_LANGUAGE_GROUPS: LanguageVoiceGroup[] = [
 				quality: 'medium',
 				gender: 'female',
 				sampleText: 'Ciao, benvenuto su Leardy. Esercitiamoci insieme nella pronuncia.',
+				sampleUrl: '/audio/piper-samples/it_IT-paola-medium.mp3',
 				approxSizeMb: 60
 			}
 		}
