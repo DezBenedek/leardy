@@ -27,7 +27,6 @@
 		buildSegmentDetails,
 		combineWordChecks,
 		formatIpaWithStress,
-		sanitizeTipText,
 		splitPhraseTokens
 	} from '$lib/pronunciation/feedback-utils';
 	import {
@@ -181,11 +180,6 @@
 	let selectedSeg = $derived(
 		selectedSegIndex !== null ? (segmentDetails[selectedSegIndex] ?? null) : null
 	);
-
-	let oovWarnings = $derived.by<string[]>(() => {
-		const raw = result?.warnings?.length ? result.warnings : (wordCheck?.warnings ?? []);
-		return raw.map(sanitizeTipText).filter(Boolean);
-	});
 
 	let elapsedLabel = $derived(`${(recordElapsedMs / 1000).toFixed(1).replace('.', ',')} mp`);
 
@@ -552,8 +546,8 @@
 		onClose={close}
 		canClose={() => canClose}
 	>
-		<div class="relative flex h-[min(440px,60dvh)] flex-col">
-			<div class="flex min-h-0 flex-1 flex-col overflow-y-auto text-center" aria-live="polite">
+		<div class="relative flex flex-col">
+			<div class="flex flex-col overflow-y-auto text-center" aria-live="polite">
 				<div class="m-auto w-full pb-36">
 					{#if result && segmentDetails.length > 0}
 						<p class="font-display flex flex-wrap items-baseline justify-center text-[32px] leading-tight font-extrabold tracking-tight sm:text-[36px]">
@@ -690,13 +684,6 @@
 								></div>
 							</div>
 						</div>
-					{/if}
-
-					{#if oovWarnings.length > 0 && !recording}
-						<p class="mt-3 flex items-start gap-1.5 rounded-xl bg-amber-50 px-3 py-2 text-left text-[11px] leading-snug font-medium text-amber-800 dark:bg-amber-500/15 dark:text-amber-300">
-							<AlertTriangle size={14} class="mt-0.5 shrink-0" aria-hidden="true" />
-							<span>{oovWarnings[0]}</span>
-						</p>
 					{/if}
 
 					{#if result && summary}
