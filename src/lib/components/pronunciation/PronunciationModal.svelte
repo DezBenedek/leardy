@@ -23,7 +23,6 @@
 	import { alignWordGraphemes } from 'phoneme-engine/core';
 	import { portal } from '$lib/components/SubjectPicker.svelte';
 	import {
-		buildPrioritizedTips,
 		buildPronunciationSummary,
 		buildSegmentDetails,
 		combineWordChecks,
@@ -131,7 +130,8 @@
 			}
 			phoneOffset += phones.length;
 			if (wi < targetWords.length - 1) {
-				out.push({ text: ' ', phoneIndices: [], ipas: [], prob: 1, color: 'green', status: 'ok', tipHu: null });
+				// Nem törhető szóköz kell, különben a flex-sorok között összeesik a szavak közti rés.
+				out.push({ text: '\u00A0', phoneIndices: [], ipas: [], prob: 1, color: 'green', status: 'ok', tipHu: null });
 			}
 		});
 		return out;
@@ -166,11 +166,9 @@
 		if (!result.stress.issue) {
 			return sylIdx === expected ? { cls: 'bg-emerald-500', title: 'A hangsúly helye jó' } : null;
 		}
-		if (sylIdx === expected && heard !== null && heard !== expected) {
-			return { cls: 'bg-amber-400', title: 'Ide tedd a hangsúlyt' };
-		}
-		if (sylIdx === expected && (heard === expected || heard === null)) {
-			return { cls: 'bg-red-500', title: 'Ezen a szótagon gyenge volt a hangsúly' };
+		// Elcsúszásnál a várt hely mindig sárga; piros csak ott van, ahol a rendszer a hangsúlyt érzékelte.
+		if (sylIdx === expected) {
+			return { cls: 'bg-amber-400', title: 'Ide esik a hangsúly' };
 		}
 		if (heard !== null && sylIdx === heard) {
 			return { cls: 'bg-red-500', title: 'Itt érzékelte a hangsúlyt' };
@@ -183,7 +181,6 @@
 	let selectedSeg = $derived(
 		selectedSegIndex !== null ? (segmentDetails[selectedSegIndex] ?? null) : null
 	);
-	let visibleTips = $derived(result ? buildPrioritizedTips(result, segmentDetails, 3) : []);
 
 	let oovWarnings = $derived.by<string[]>(() => {
 		const raw = result?.warnings?.length ? result.warnings : (wordCheck?.warnings ?? []);
@@ -587,7 +584,7 @@
 						<p class="font-display flex flex-wrap items-baseline justify-center text-[32px] leading-tight font-extrabold tracking-tight sm:text-[36px]">
 							{#each segmentDetails as seg (`${seg.index}-${seg.text}`)}
 								{@const line = stressLineFor(syllableIndexForPhone(seg.phoneIndices[0] ?? -1))}
-								<span class="relative inline-block pb-1.5" title={line?.title}>
+								<span class={['relative inline-block pb-1.5', seg.text.trim() === '' ? 'min-w-2.5' : '']} title={line?.title}>
 									<button
 										type="button"
 										onclick={() => toggleSegment(seg.index)}
@@ -611,7 +608,7 @@
 						<p class="font-display flex flex-wrap items-baseline justify-center text-[32px] leading-tight font-extrabold tracking-tight text-ink-900 sm:text-[36px] dark:text-white">
 							{#each previewSegments as seg, i (`${i}-${seg.text}`)}
 								{@const line = stressLineFor(syllableIndexForPhone(seg.phoneIndices[0] ?? -1))}
-								<span class="relative inline-block pb-1.5" title={line?.title}>
+								<span class={['relative inline-block pb-1.5', seg.text.trim() === '' ? 'min-w-2.5' : '']} title={line?.title}>
 									<span>{seg.text}</span>
 									{#if line}
 										<span aria-hidden="true" class={['absolute right-0 bottom-0.5 left-0 h-[3px] rounded-full', line.cls]}></span>
@@ -765,21 +762,6 @@
 							</p>
 						{/if}
 
-						{#if result.stress.issue && result.stress.tipHu}
-							<p class="mt-2 rounded-xl bg-red-50 px-3 py-2 text-left text-[12px] leading-snug font-semibold text-red-700 dark:bg-red-500/15 dark:text-red-300">
-								{sanitizeTipText(result.stress.tipHu)}
-							</p>
-						{/if}
-
-						{#if visibleTips.length > 0}
-							<ul class="mt-2.5 space-y-1.5 text-left">
-								{#each visibleTips as tip (tip)}
-									<li class="rounded-xl bg-stone-50 px-3 py-2 text-[12px] leading-snug font-medium text-ink-600 dark:bg-white/5 dark:text-stone-300">
-										{tip}
-									</li>
-								{/each}
-							</ul>
-						{/if}
 					{/if}
 
 					{#if noticeMsg}
