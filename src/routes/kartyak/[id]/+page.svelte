@@ -531,15 +531,6 @@
 <QuizModal open={practiceOpen} label={pkg?.title ?? 'Gyakorlás'} title={pkg?.title} onClose={closePractice}>
 	{#snippet headerActions()}
 		<button
-			type="button"
-			onclick={() => (modeSheetOpen = true)}
-			aria-haspopup="dialog"
-			class="inline-flex h-9 shrink-0 items-center gap-1 rounded-full bg-stone-100 px-3 text-[12px] font-bold text-stone-600 transition hover:bg-stone-200 hover:text-ink-900 active:scale-95 dark:bg-white/10 dark:text-stone-200 dark:hover:bg-white/15 dark:hover:text-white"
-		>
-			{practiceModeLabel(practiceMode)}
-			<ChevronDown size={14} aria-hidden="true" />
-		</button>
-		<button
 				type="button"
 				onclick={toggleSwap}
 				aria-label={studyOnly ? 'Előlap és hátlap cseréje' : 'Kifejezés és definíció cseréje'}
@@ -566,7 +557,6 @@
 					includeAll
 					speechLang={speechLangForSubject(pkg.subjectTitle, pkg.subjectId)}
 					onMark={(idQ, known) => reviews.mark(idQ, known, progress[idQ])}
-					onUndo={(idQ, prev) => reviews.undo(idQ, prev)}
 					onDone={(score, totalQ) => void finishPractice(score, totalQ)}
 				/>
 				{@render saveStatus()}

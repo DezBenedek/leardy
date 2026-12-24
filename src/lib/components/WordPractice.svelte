@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
 	import { browser } from '$app/environment';
-	import { Check, Lightbulb, LoaderCircle, Mic, RotateCcw, Undo2, Volume2, X } from '@lucide/svelte';
+	import { Check, Lightbulb, LoaderCircle, Mic, RotateCcw, Volume2, X } from '@lucide/svelte';
 	import PronunciationModal from './pronunciation/PronunciationModal.svelte';
 	import { speakWithPiper } from '$lib/pronunciation/piper-tts';
 	import { phonemeLangForSpeechLang } from '$lib/pronunciation/piper-voices';
@@ -19,7 +19,6 @@
 		questions: QuizQuestion[];
 		progress?: Record<string, Partial<SM2Mark> | undefined>;
 		onMark?: (id: string, known: boolean) => void;
-		onUndo?: (id: string, previous: Partial<SM2Mark> | undefined) => void;
 		onDone?: (score: number, total: number) => void;
 		swapped?: boolean;
 		recentPackIds?: string[];
@@ -38,7 +37,6 @@
 		questions,
 		progress = {},
 		onMark,
-		onUndo,
 		onDone,
 		swapped = false,
 		recentPackIds = [],
@@ -62,17 +60,6 @@
 	let ready = $state(false);
 	let questionIds = $derived(questions.map((q) => q.id).join('\n'));
 
-	interface UndoEntry {
-		idx: number;
-		cardId: string;
-		prevOutcome: boolean | undefined;
-		hadOutcome: boolean;
-		prevProgress: Partial<SM2Mark> | undefined;
-		requeued: boolean;
-		prevRepeat: number;
-		queueLenBefore: number;
-	}
-	let undoStack = $state<UndoEntry[]>([]);
 	let canSpeak = $derived(browser && !!speechLang);
 	let phonemeLang = $derived(phonemeLangForSpeechLang(speechLang));
 	let ttsBusy = $state(false);
@@ -117,7 +104,6 @@
 		idx = 0;
 		revealed = false;
 		outcomes = {};
-		undoStack = [];
 		notified = false;
 		repeats = {};
 		ready = true;
@@ -186,27 +172,9 @@
 		dragging = false;
 		today = todayDay();
 		const prevProgress = sessionProgress[card.q.id];
-		const hadOutcome = card.q.id in outcomes;
-		const prevOutcome = outcomes[card.q.id];
-		const prevRepeat = repeats[card.q.id] ?? 0;
-		const queueLenBefore = queue.length;
 		const next = gradeSM2(prevProgress, knew, today);
 		sessionProgress = { ...sessionProgress, [card.q.id]: next };
 		outcomes = { ...outcomes, [card.q.id]: knew };
-		const willRequeue = !knew && prevRepeat < REPEAT_MAX;
-		undoStack = [
-			...undoStack.slice(-14),
-			{
-				idx,
-				cardId: card.q.id,
-				prevOutcome,
-				hadOutcome,
-				prevProgress,
-				requeued: willRequeue,
-				prevRepeat,
-				queueLenBefore
-			}
-		];
 		onMark?.(card.q.id, knew);
 		exitDir = dir;
 		dragX = dir * 700;
@@ -217,32 +185,6 @@
 			revealed = false;
 			showInstant();
 		}, 260);
-	}
-
-	function undoLast() {
-		if (exitDir !== 0 || undoStack.length === 0) return;
-		clearTimeout(exitTimer);
-		const last = undoStack[undoStack.length - 1];
-		undoStack = undoStack.slice(0, -1);
-		if (last.requeued && queue.length > last.queueLenBefore) {
-			const targetPos = Math.min(last.idx + REPEAT_GAP, last.queueLenBefore);
-			if (queue[targetPos]?.q.id === last.cardId) {
-				queue = [...queue.slice(0, targetPos), ...queue.slice(targetPos + 1)];
-			}
-		}
-		repeats[last.cardId] = last.prevRepeat;
-		if (last.hadOutcome) {
-			outcomes = { ...outcomes, [last.cardId]: last.prevOutcome ?? false };
-		} else {
-			const nextOutcomes = { ...outcomes };
-			delete nextOutcomes[last.cardId];
-			outcomes = nextOutcomes;
-		}
-		sessionProgress = { ...sessionProgress, [last.cardId]: last.prevProgress };
-		onUndo?.(last.cardId, last.prevProgress);
-		idx = last.idx;
-		revealed = true;
-		showInstant();
 	}
 
 	async function speakText(text: string, e: Event) {
@@ -591,17 +533,6 @@
 		<div class={['pt-3', embedded ? '' : 'pb-24']}>
 			{#if !revealed}
 				<div class="flex items-center gap-2">
-					{#if undoStack.length > 0}
-						<button
-							type="button"
-							onclick={undoLast}
-							aria-label="Előző kártya visszavonása"
-							title="Visszavonás"
-							class="grid min-h-[52px] w-[52px] shrink-0 place-items-center rounded-2xl border border-stone-200 bg-white text-stone-500 transition hover:bg-stone-50 hover:text-ink-900 active:scale-[0.97] dark:border-white/10 dark:bg-stone-900 dark:text-stone-300 dark:hover:bg-white/5 dark:hover:text-white"
-						>
-							<Undo2 size={20} aria-hidden="true" />
-						</button>
-					{/if}
 					<button
 						type="button"
 						disabled={exitDir !== 0}
@@ -613,17 +544,6 @@
 				</div>
 			{:else}
 				<div class="flex items-center gap-2">
-					{#if undoStack.length > 0}
-						<button
-							type="button"
-							onclick={undoLast}
-							aria-label="Előző kártya visszavonása"
-							title="Visszavonás"
-							class="grid min-h-[52px] w-[52px] shrink-0 place-items-center rounded-2xl border border-stone-200 bg-white text-stone-500 transition hover:bg-stone-50 hover:text-ink-900 active:scale-[0.97] dark:border-white/10 dark:bg-stone-900 dark:text-stone-300 dark:hover:bg-white/5 dark:hover:text-white"
-						>
-							<Undo2 size={20} aria-hidden="true" />
-						</button>
-					{/if}
 					<button
 						type="button"
 						disabled={exitDir !== 0}

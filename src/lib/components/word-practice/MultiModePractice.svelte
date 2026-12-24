@@ -19,7 +19,6 @@
 		embedded?: boolean;
 		speechLang?: string;
 		onMark?: (id: string, known: boolean) => void;
-		onUndo?: (id: string, previous: Partial<SM2Mark> | undefined) => void;
 		onDone?: (score: number, total: number) => void;
 	}
 
@@ -35,7 +34,6 @@
 		embedded = false,
 		speechLang = '',
 		onMark,
-		onUndo,
 		onDone
 	}: Props = $props();
 </script>
@@ -93,7 +91,6 @@
 		{embedded}
 		{speechLang}
 		{onMark}
-		{onUndo}
 		{onDone}
 	/>
 {/if}

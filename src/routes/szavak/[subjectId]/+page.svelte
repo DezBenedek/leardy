@@ -191,7 +191,6 @@
 				packOrder={packages.map((p) => p.quizId)}
 				speechLang={speechLangForSubject(subjectTitle, subjectId)}
 				onMark={(idQ, known) => reviews.mark(idQ, known, progress[idQ])}
-				onUndo={(idQ, prev) => reviews.undo(idQ, prev)}
 				onDone={() => void reviews.flush()}
 			/>
 		{/key}
