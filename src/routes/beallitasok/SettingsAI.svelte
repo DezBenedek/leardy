@@ -57,6 +57,21 @@
 		playingSampleId = null;
 	}
 
+	/* A modellletöltések felugró, folyamatjelzős toastban látszanak, a panel bezárása után is. */
+	let downloadToastId: number | null = null;
+
+	function beginDownloadToast(title: string, message?: string) {
+		downloadToastId = toast.progress(title, message ?? 'A letöltés a háttérben folytatódik.', 0);
+	}
+
+	function updateDownloadToast(fraction: number, message?: string) {
+		if (downloadToastId !== null) toast.updateProgress(downloadToastId, fraction, message);
+	}
+
+	function endDownloadToast() {
+		downloadToastId = null;
+	}
+
 	function genderOf(lang: SupportedVoiceLang): VoiceGender {
 		if (lang === 'hu') return settings.aiVoiceHu;
 		if (lang === 'de') return settings.aiVoiceDe;
@@ -106,13 +121,16 @@
 		}
 	}
 
-	async function downloadVoice(voiceId: VoiceId) {
+	async function downloadVoice(voiceId: VoiceId, label?: string) {
 		if (downloadingVoiceId || removingVoiceId) return;
 		downloadingVoiceId = voiceId;
 		voiceProgress = 0.02;
+		beginDownloadToast('Felolvasó hang letöltése…', label);
+		updateDownloadToast(0.02, label);
 		try {
 			await downloadPiperVoice(voiceId, (fraction) => {
 				voiceProgress = fraction;
+				updateDownloadToast(fraction, label);
 			});
 			await refreshAll();
 			toast.success('Felolvasó hang letöltve.');
@@ -122,6 +140,7 @@
 				e instanceof Error ? e.message : 'Ellenőrizd az internetkapcsolatot!'
 			);
 		} finally {
+			endDownloadToast();
 			downloadingVoiceId = null;
 			voiceProgress = null;
 		}
@@ -157,6 +176,7 @@
 			lastPhonemePct = pct;
 			lastPhonemePhase = p.phase;
 			phonemeProgress = p;
+			updateDownloadToast(p.fraction, phaseLabel(p.phase));
 		}
 	}
 
@@ -164,6 +184,7 @@
 		if (downloadingPhoneme || removingPhoneme) return;
 		downloadingPhoneme = 'core';
 		coreDownloadPct = 0;
+		beginDownloadToast('Fonéma alapmodell letöltése…');
 		let lastAt = 0;
 		let lastPct = -1;
 		try {
@@ -174,6 +195,7 @@
 					lastAt = now;
 					lastPct = pct;
 					coreDownloadPct = pct;
+					updateDownloadToast(fraction);
 				}
 			});
 			await refreshAll();
@@ -184,6 +206,7 @@
 				e instanceof Error ? e.message : 'Ellenőrizd az internetkapcsolatot!'
 			);
 		} finally {
+			endDownloadToast();
 			downloadingPhoneme = null;
 			coreDownloadPct = null;
 		}
@@ -204,6 +227,10 @@
 			total: 1,
 			fraction: 0.02
 		};
+		beginDownloadToast(
+			willFetchCore ? 'Alapmodell és nyelvi modell letöltése…' : 'Fonéma modell letöltése…'
+		);
+		updateDownloadToast(0.02, 'Letöltés…');
 		try {
 			// A phoneme-engine a nyelv betöltésekor az alapmodellt is letölti és gyorsítótárazza, ha még hiányzik.
 			await ensurePhonemeLanguage(lang, updatePhonemeProgress);
@@ -219,6 +246,7 @@
 				e instanceof Error ? e.message : 'Ellenőrizd az internetkapcsolatot!'
 			);
 		} finally {
+			endDownloadToast();
 			downloadingPhoneme = null;
 			phonemeProgress = null;
 		}
@@ -357,7 +385,7 @@
 							<button
 								type="button"
 								disabled={downloadingVoiceId !== null || removingVoiceId !== null}
-								onclick={() => void downloadVoice(activeSpec.id)}
+								onclick={() => void downloadVoice(activeSpec.id, `${group.title} hang: ${activeSpec.label}`)}
 								aria-label={`${group.title} hang letöltése`}
 								title={`Letöltés (~${activeSpec.approxSizeMb} MB)`}
 								class="grid size-8 shrink-0 place-items-center rounded-xl bg-stone-100 text-stone-600 transition hover:bg-stone-200 hover:text-ink-900 active:scale-95 disabled:opacity-40 dark:bg-white/10 dark:text-stone-300 dark:hover:bg-white/15 dark:hover:text-white"

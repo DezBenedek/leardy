@@ -1,6 +1,7 @@
 import { browser } from '$app/environment';
 import type { Progress, VoiceId } from '@mintplex-labs/piper-tts-web';
 import { loadSettings } from '$lib/state/settings';
+import { toast } from '$lib/state/toast.svelte';
 import {
 	getVoiceSpec,
 	speechLangForVoiceLang,
@@ -225,8 +226,28 @@ export async function speakWithPiper(
 		await playAudioUrl(cachedUrl, requestSeq);
 		return 'piper';
 	}
+	// Külső folyamatjelzés nélkül a modellletöltés felugró toastban látszik, és csak akkor jelenik meg, ha tényleg töltődik valami.
+	let downloadToastId: number | null = null;
+	const showDownloadProgress = (fraction: number) => {
+		if (downloadToastId === null) {
+			downloadToastId = toast.progress(
+				'Felolvasó hang letöltése…',
+				'A modell letöltése után azonnal felolvasom a szöveget.',
+				fraction
+			);
+		} else {
+			toast.updateProgress(downloadToastId, fraction);
+		}
+	};
+	const dismissDownloadToast = () => {
+		if (downloadToastId !== null) {
+			toast.dismiss(downloadToastId);
+			downloadToastId = null;
+		}
+	};
 	try {
-		const session = await getSession(voiceId, opts.onProgress);
+		const session = await getSession(voiceId, opts.onProgress ?? showDownloadProgress);
+		dismissDownloadToast();
 		if (requestSeq !== getPlayer().seq) return 'piper';
 		const wav = await session.predict(clean);
 		const url = cacheClipUrl(cacheKey, wav);
@@ -234,6 +255,7 @@ export async function speakWithPiper(
 		await playAudioUrl(url, requestSeq);
 		return 'piper';
 	} catch (err) {
+		dismissDownloadToast();
 		if (opts.fallbackToBrowser === false) throw err;
 		if (requestSeq !== getPlayer().seq) return 'piper';
 		fallbackSpeak(clean, speechLangForVoiceLang(lang));
