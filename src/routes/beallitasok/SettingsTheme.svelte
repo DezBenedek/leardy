@@ -10,7 +10,7 @@
 		settings: AppSettings;
 	}
 
-	let { settings }: Props = $props();
+	let { settings = $bindable() }: Props = $props();
 
 	const readerSizeOptions = [
 		{ value: 0.9, label: 'Kicsi', preview: 13 },

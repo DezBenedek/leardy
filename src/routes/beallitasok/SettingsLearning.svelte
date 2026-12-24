@@ -12,7 +12,7 @@
 		onToggleWordSubject: (subjectId: string, visible: boolean) => void;
 	}
 
-	let { settings, user, wordLangs, onToggleWordSubject }: Props = $props();
+	let { settings = $bindable(), user, wordLangs, onToggleWordSubject }: Props = $props();
 
 	let showLangs = $derived(settings.homeWords && wordLangs.length > 0);
 </script>

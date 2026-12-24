@@ -7,8 +7,9 @@
 	import Drawer from './Drawer.svelte';
 	import { lockBody, motionOK } from '$lib/view/overlay';
 	import { TOURS, TOUR_IDS, tourPath, type TourId, type TourStep } from '$lib/tutorial/definition';
-	import type { TutorialController } from '$lib/tutorial/controller.svelte';
-	let { tutorial }: { tutorial: TutorialController } = $props();
+	import { getTutorial } from '$lib/tutorial/controller.svelte';
+
+	const tutorial = getTutorial()!;
 	let coach: HTMLElement | undefined = $state();
 	let rect = $state<{ x: number; y: number; width: number; height: number } | null>(null);
 	let measuredRect: typeof rect = null;

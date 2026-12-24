@@ -19,7 +19,7 @@
 	}
 
 	let {
-		settings,
+		settings = $bindable(),
 		pushSt,
 		pushKnown,
 		pushBusy,

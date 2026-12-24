@@ -469,7 +469,7 @@
 			/>
 		{:else if sheet === 'notif'}
 			<SettingsNotif
-				{settings}
+				bind:settings
 				{pushSt}
 				{pushKnown}
 				{pushBusy}
@@ -482,10 +482,10 @@
 				{mutedName}
 			/>
 		{:else if sheet === 'theme'}
-			<SettingsTheme {settings} />
+			<SettingsTheme bind:settings />
 		{:else if sheet === 'learning'}
 			<SettingsLearning
-				{settings}
+				bind:settings
 				{user}
 				{wordLangs}
 				onToggleWordSubject={toggleWordSubject}

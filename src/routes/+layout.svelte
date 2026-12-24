@@ -283,5 +283,5 @@
 	{#if !immersive || tutorial.step?.target.includes('nav-')}<BottomNav />{/if}
 	<WhatsNew open={whatsNewOpen} onClose={() => (whatsNewOpen = false)} />
 {/if}
-<Tutorial {tutorial} />
+<Tutorial />
 <Toaster />
