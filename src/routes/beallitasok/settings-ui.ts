@@ -1,7 +1,7 @@
 import { Moon, Smartphone, Sun } from '@lucide/svelte';
 import type { ThemeChoice } from '$lib/state/theme.svelte';
 
-export type Sheet = null | 'account' | 'notif' | 'theme' | 'learning' | 'storage' | 'about';
+export type Sheet = null | 'account' | 'notif' | 'theme' | 'learning' | 'ai' | 'storage' | 'about';
 export type AccountEdit = null | 'name';
 
 export const inputCls =
@@ -18,6 +18,7 @@ export const sheetTitles: Record<Exclude<Sheet, null>, string> = {
 	notif: 'Értesítések',
 	theme: 'Megjelenés',
 	learning: 'Tanulás',
+	ai: 'AI',
 	storage: 'Tárhely',
 	about: 'Névjegy'
 };

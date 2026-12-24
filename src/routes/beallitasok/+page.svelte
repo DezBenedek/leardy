@@ -8,6 +8,7 @@
 		Database,
 		Info,
 		Palette,
+		Sparkles,
 		UserRound
 	} from '@lucide/svelte';
 	import Drawer from '$lib/components/Drawer.svelte';
@@ -26,6 +27,7 @@
 	import SettingsNotif from './SettingsNotif.svelte';
 	import SettingsTheme from './SettingsTheme.svelte';
 	import SettingsLearning from './SettingsLearning.svelte';
+	import SettingsAI from './SettingsAI.svelte';
 	import SettingsStorage from './SettingsStorage.svelte';
 	import SettingsAbout from './SettingsAbout.svelte';
 	import SettingsNameEdit from './SettingsNameEdit.svelte';
@@ -381,6 +383,14 @@
 		</span>
 		<ChevronRight size={18} class="shrink-0 text-stone-400" />
 	</button>
+	<button type="button" onclick={() => (sheet = 'ai')} class="flex w-full items-center gap-3.5 p-4 text-left transition hover:bg-stone-50 active:bg-stone-100 dark:active:bg-white/10 dark:hover:bg-white/5">
+		<span class={tile}><Sparkles size={22} /></span>
+		<span class="min-w-0 flex-1">
+			<span class="block text-[15px] font-bold text-ink-900 dark:text-white">AI</span>
+			<span class="block truncate text-[13px] text-stone-500 dark:text-stone-400">Piper hangok: angol, német, olasz</span>
+		</span>
+		<ChevronRight size={18} class="shrink-0 text-stone-400" />
+	</button>
 
 	<button
 		onclick={() => {
@@ -457,6 +467,8 @@
 				{wordLangs}
 				onToggleWordSubject={toggleWordSubject}
 			/>
+		{:else if sheet === 'ai'}
+			<SettingsAI {settings} />
 		{:else if sheet === 'storage'}
 			<SettingsStorage
 				{storageInfo}
