@@ -25,7 +25,7 @@
 				<span class={optTile(false)}><Compass size={18} aria-hidden="true" /></span>
 				<span class="min-w-0 flex-1">
 					<span class="block truncate text-[15px] font-extrabold text-ink-900 dark:text-white">Felfedezés</span>
-					<span class="block text-[12px] font-medium text-stone-500 dark:text-stone-400">Hivatalos csomagok böngészése</span>
+					<span class="block text-[12px] font-medium text-stone-500 dark:text-stone-400">Hivatalos anyagok böngészése</span>
 				</span>
 				<ChevronRight size={17} class="shrink-0 text-stone-300 dark:text-stone-600" aria-hidden="true" />
 			</button>
@@ -38,8 +38,8 @@
 			>
 				<span class={optTile(false)}><Plus size={18} aria-hidden="true" /></span>
 				<span class="min-w-0 flex-1">
-					<span class="block truncate text-[15px] font-extrabold text-ink-900 dark:text-white">Létrehozás</span>
-					<span class="block text-[12px] font-medium text-stone-500 dark:text-stone-400">Új saját kártyacsomag</span>
+					<span class="block truncate text-[15px] font-extrabold text-ink-900 dark:text-white">Új kártyacsomag</span>
+					<span class="block text-[12px] font-medium text-stone-500 dark:text-stone-400">Saját szó- vagy tanulókártyák</span>
 				</span>
 				<ChevronRight size={17} class="shrink-0 text-stone-300 dark:text-stone-600" aria-hidden="true" />
 			</button>

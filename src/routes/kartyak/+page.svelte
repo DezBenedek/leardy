@@ -4,6 +4,9 @@
 	import { goto } from '$app/navigation';
 	import { untrack } from 'svelte';
 	import {
+		ChevronDown,
+		Folder,
+		FolderOpen,
 		Plus,
 		SlidersHorizontal
 	} from '@lucide/svelte';
@@ -15,19 +18,29 @@
 	import IconButton from '$lib/ui/IconButton.svelte';
 	import SearchInput from '$lib/ui/SearchInput.svelte';
 	import AddSheet from './AddSheet.svelte';
+	import CollectionsSheet from './CollectionsSheet.svelte';
 	import DeckPickerSheets from './DeckPickerSheets.svelte';
 	import DeckSheet from './DeckSheet.svelte';
 	import FilterPickerSheets from './FilterPickerSheets.svelte';
 	import FilterSheet from './FilterSheet.svelte';
+	import ItemCollectionsSheet from './ItemCollectionsSheet.svelte';
 	import LibraryList from './LibraryList.svelte';
+	import {
+		type Collection,
+		createCollectionApi,
+		deleteCollectionApi,
+		fetchCollectionsRaw,
+		loadSavedCollection,
+		renameCollectionApi,
+		saveCollectionScope,
+		setItemCollectionsApi
+	} from './collections-api';
 	import { fetchLevelsRaw, fetchLibraryRaw, fetchSubjectsRaw } from './library-api';
 	import { describe, LIB_SORT_KEY, loadLibSort, markFromLibrary, pkgHaystack } from './library-format';
 	import { filterLevelLabel, libSortOptions } from './library-ui';
 
 	const tutorial = getTutorial();
-	/* Könyvtár: csak a saját kártyacsomagok. A kvízek nem részei a Kártyák
-	   területnek: a kvíz a lecke oldalán él, a kártya külön csomagként,
-	   opcionálisan leckéhez csatolva. */
+	/* Feladataim: saját és mentett tanulási anyagok + gyűjteményekbe rendezés. */
 
 	/* A memóriában őrzött adat azonnal látszik, megnyitáskor újraellenőrizzük. */
 	const SUBJECTS_TTL = 30 * 60_000;
@@ -36,26 +49,76 @@
 	const LEVELS_STALE = 3_600_000;
 	const LIB_TTL = 10 * 60_000;
 	const LIB_STALE = 30 * 60_000;
+	const COL_TTL = 10 * 60_000;
+	const COL_STALE = 30 * 60_000;
 
 	const savedScope = loadScope('kartyak');
 	let subjectId = $state(savedScope.subject);
 	let levelId = $state(savedScope.level);
+	let collectionId = $state(loadSavedCollection());
 
 	const subjectsQ = new Query<Subject[]>();
 	const levelsQ = new Query<LevelNode[]>();
 	const libraryQ = new Query<Package[]>();
+	const collectionsQ = new Query<Collection[]>();
 
 	// Első paint előtti előtöltés: visszalépéskor rögtön adat, skeleton nélkül.
 	untrack(() => {
 		subjectsQ.prime('subjects', SUBJECTS_STALE);
 		levelsQ.prime(subjectId ? `levels:${subjectId}` : null, LEVELS_STALE);
 		libraryQ.prime('library', LIB_STALE);
+		collectionsQ.prime('collections', COL_STALE);
 	});
 
 	let subjects = $derived(subjectsQ.data ?? []);
 	let levels = $derived(levelsQ.data ?? []);
 	let library = $derived(libraryQ.data ?? []);
+	let collections = $state<Collection[]>([]);
+	$effect(() => {
+		if (collectionsQ.data) collections = collectionsQ.data;
+	});
 	let loading = $derived(libraryQ.loading);
+
+	let libraryKeys = $derived(new Set(library.map((p) => p.quizId)));
+	let collectionMemberships = $derived.by(() => {
+		const map = new Map<string, string[]>();
+		for (const c of collections) {
+			for (const key of c.itemKeys) {
+				const list = map.get(key) ?? [];
+				list.push(c.id);
+				map.set(key, list);
+			}
+		}
+		return map;
+	});
+	let unassignedCount = $derived(
+		library.filter((p) => (collectionMemberships.get(p.quizId)?.length ?? 0) === 0).length
+	);
+	let activeCollection = $derived(collections.find((c) => c.id === collectionId) ?? null);
+	let activeCollectionLabel = $derived(
+		collectionId === '__none__'
+			? 'Besorolatlan'
+			: activeCollection?.title ?? 'Összes'
+	);
+	let activeCollectionCount = $derived(
+		collectionId === '__none__'
+			? unassignedCount
+			: activeCollection
+				? activeCollection.itemKeys.filter((k) => libraryKeys.has(k)).length
+				: library.length
+	);
+	function countForCollection(id: string): number {
+		const col = collections.find((c) => c.id === id);
+		if (!col) return 0;
+		return col.itemKeys.filter((k) => libraryKeys.has(k)).length;
+	}
+	function collectionCountForItem(itemKey: string): number {
+		return collectionMemberships.get(itemKey)?.length ?? 0;
+	}
+
+	let collectionsOpen = $state(false);
+	let organizingPkg = $state<Package | null>(null);
+	let organizeBusy = $state(false);
 
 	/** A lenyílókban csak olyan tantárgy/tananyag szerepel, amihez van könyvtári csomag. */
 	let libSubjects = $derived(subjects.filter((s) => library.some((p) => p.subjectId === s.id)));
@@ -118,9 +181,14 @@
 		sortId = 'recent';
 	}
 
-	/** Szűrés a könyvtárra; a besorolatlan saját csomag mindig látszik, hogy el ne vesszen. */
+	/** Szűrés a könyvtárra (gyűjtemény + eredet + kereső + tantárgy/szint). */
 	let filtered = $derived(
 		library.filter((p) => {
+			if (collectionId === '__none__') {
+				if ((collectionMemberships.get(p.quizId)?.length ?? 0) > 0) return false;
+			} else if (collectionId) {
+				if (!activeCollection?.itemKeys.includes(p.quizId)) return false;
+			}
 			if (origin === 'mine' && !p.mine) return false;
 			if (origin === 'saved' && p.mine) return false;
 			const q = normHu(query.trim());
@@ -195,6 +263,20 @@
 			});
 			const j = await res.json().catch(() => ({}));
 			if (!res.ok) throw new Error(j.error ?? 'Hiba történt.');
+			if (collectionId && collectionId !== '__none__' && activeCollection && j.id) {
+				const newKey = `deck:${j.id}`;
+				try {
+					await setItemCollectionsApi(newKey, [collectionId]);
+					collections = collections.map((c) =>
+						c.id === collectionId && !c.itemKeys.includes(newKey)
+							? { ...c, itemKeys: [...c.itemKeys, newKey] }
+							: c
+					);
+					collectionsQ.touch();
+				} catch {
+					// a csomag létrejött, a besorolás később módosítható
+				}
+			}
 			toast.success('Csomag létrehozva!', 'Vedd fel a kártyákat a szerkesztőben.');
 			deckOpen = false;
 			libraryQ.touch();
@@ -239,9 +321,27 @@
 		libraryQ.load('library', fetchLibraryRaw, LIB_TTL, LIB_STALE);
 	});
 
+	$effect(() => {
+		collectionsQ.load('collections', fetchCollectionsRaw, COL_TTL, COL_STALE);
+	});
+
+	// Mentett gyűjtemény érvényesítése a betöltött lista alapján.
+	$effect(() => {
+		if (!collectionsQ.data) return;
+		if (collectionId && collectionId !== '__none__' && !collections.some((c) => c.id === collectionId)) {
+			collectionId = '';
+		}
+		if (collectionId === '__none__' && collections.length === 0) {
+			collectionId = '';
+		}
+	});
+
 	// Utolsó választás mentése.
 	$effect(() => {
 		saveScope('kartyak', { subject: subjectId, level: levelId });
+	});
+	$effect(() => {
+		saveCollectionScope(collectionId);
 	});
 	$effect(() => {
 		try {
@@ -250,11 +350,96 @@
 			// tiltott storage
 		}
 	});
+
+	async function handleCreateCollection(title: string): Promise<boolean> {
+		try {
+			const created = await createCollectionApi(title);
+			collections = [...collections, created];
+			collectionsQ.touch();
+			toast.success('Gyűjtemény létrehozva!', created.title);
+			return true;
+		} catch (e) {
+			toast.error('Nem sikerült létrehozni', e instanceof Error ? e.message : 'Hiba történt.');
+			return false;
+		}
+	}
+
+	async function handleRenameCollection(id: string, title: string): Promise<boolean> {
+		try {
+			await renameCollectionApi(id, title);
+			collections = collections.map((c) => (c.id === id ? { ...c, title } : c));
+			collectionsQ.touch();
+			return true;
+		} catch (e) {
+			toast.error('Nem sikerült átnevezni', e instanceof Error ? e.message : 'Hiba történt.');
+			return false;
+		}
+	}
+
+	async function handleDeleteCollection(id: string): Promise<void> {
+		try {
+			await deleteCollectionApi(id);
+			collections = collections.filter((c) => c.id !== id);
+			if (collectionId === id) collectionId = '';
+			collectionsQ.touch();
+			toast.success('Gyűjtemény törölve.');
+		} catch (e) {
+			toast.error('Nem sikerült törölni', e instanceof Error ? e.message : 'Hiba történt.');
+		}
+	}
+
+	async function handleToggleItemCollection(colId: string): Promise<void> {
+		const pkg = organizingPkg;
+		if (!pkg || organizeBusy) return;
+		const itemKey = pkg.quizId;
+		const current = collectionMemberships.get(itemKey) ?? [];
+		const next = current.includes(colId) ? current.filter((x) => x !== colId) : [...current, colId];
+		organizeBusy = true;
+		try {
+			const saved = await setItemCollectionsApi(itemKey, next);
+			const savedSet = new Set(saved);
+			collections = collections.map((c) => {
+				const has = c.itemKeys.includes(itemKey);
+				const want = savedSet.has(c.id);
+				if (has === want) return c;
+				return {
+					...c,
+					itemKeys: want ? [...c.itemKeys, itemKey] : c.itemKeys.filter((k) => k !== itemKey)
+				};
+			});
+			collectionsQ.touch();
+		} catch (e) {
+			toast.error('Nem sikerült menteni', e instanceof Error ? e.message : 'Hiba történt.');
+		} finally {
+			organizeBusy = false;
+		}
+	}
+
+	async function handleCreateAndAssign(title: string): Promise<boolean> {
+		const pkg = organizingPkg;
+		if (!pkg || organizeBusy) return false;
+		organizeBusy = true;
+		try {
+			const created = await createCollectionApi(title);
+			const itemKey = pkg.quizId;
+			const current = collectionMemberships.get(itemKey) ?? [];
+			await setItemCollectionsApi(itemKey, [...current, created.id]);
+			collections = [...collections, { ...created, itemKeys: [itemKey] }];
+			collectionsQ.touch();
+			toast.success('Gyűjtemény létrehozva!', `Hozzáadva: ${pkg.title}`);
+			return true;
+		} catch (e) {
+			toast.error('Nem sikerült létrehozni', e instanceof Error ? e.message : 'Hiba történt.');
+			return false;
+		} finally {
+			organizeBusy = false;
+		}
+	}
 </script>
 
 <svelte:head>
-	<title>Kártyák | Leardy</title>
-	<meta name="description" content="Saját kártyakönyvtár gyakorláshoz." />
+	<title>Feladataim | Leardy</title>
+	<meta name="description" content="Saját és mentett tanulási anyagok gyűjteményekbe rendezve." />
 </svelte:head>
 
 <div class="flex items-stretch {searchFocus ? 'gap-0' : 'gap-2'}">
@@ -307,12 +492,76 @@
 	</div>
 </div>
 
+<button
+	type="button"
+	onclick={() => (collectionsOpen = true)}
+	aria-haspopup="dialog"
+	aria-label="Gyűjtemény: {activeCollectionLabel}"
+	class="mt-3 flex w-full items-center gap-3 rounded-2xl border border-stone-200 bg-white px-3.5 py-2.5 text-left transition hover:border-brand-300 hover:bg-stone-50 active:scale-[0.99] motion-reduce:transition-none motion-reduce:active:scale-100 dark:border-white/10 dark:bg-stone-900 dark:hover:border-white/20 dark:hover:bg-white/5"
+>
+	<span
+		class={[
+			'grid size-9 shrink-0 place-items-center rounded-xl',
+			collectionId
+				? 'bg-brand-500 text-white'
+				: 'bg-brand-50 text-brand-600 dark:bg-brand-500/20 dark:text-brand-300'
+		]}
+		aria-hidden="true"
+	>
+		{#if collectionId}
+			<FolderOpen size={18} />
+		{:else}
+			<Folder size={18} />
+		{/if}
+	</span>
+	<span class="min-w-0 flex-1">
+		<span class="block text-[11px] font-extrabold tracking-wider text-stone-400 uppercase dark:text-stone-500">
+			Gyűjtemény
+		</span>
+		<span class="block truncate text-[14px] font-extrabold text-ink-900 dark:text-white">
+			{activeCollectionLabel}{#if !loading} <span class="font-semibold text-stone-400 tabular-nums dark:text-stone-500">· {activeCollectionCount}</span>{/if}
+		</span>
+	</span>
+	<ChevronDown size={17} class="shrink-0 text-stone-400 dark:text-stone-500" aria-hidden="true" />
+</button>
+
 <LibraryList
 	loading={loading}
 	libraryEmpty={library.length === 0}
+	collectionFilterActive={collectionId !== ''}
 	{visible}
 	describe={(p) => describe(p, subjectId, levelId)}
+	collectionCountFor={collectionCountForItem}
+	onOrganize={(pkg) => (organizingPkg = pkg)}
 	onNavigate={markFromLibrary}
+/>
+
+<CollectionsSheet
+	open={collectionsOpen}
+	onClose={() => (collectionsOpen = false)}
+	{collections}
+	selectedId={collectionId}
+	totalCount={library.length}
+	{unassignedCount}
+	countFor={countForCollection}
+	onSelect={(id) => {
+		collectionId = id;
+		collectionsOpen = false;
+	}}
+	onCreate={handleCreateCollection}
+	onRename={handleRenameCollection}
+	onDelete={handleDeleteCollection}
+/>
+
+<ItemCollectionsSheet
+	open={organizingPkg !== null}
+	itemTitle={organizingPkg?.title ?? ''}
+	{collections}
+	selectedIds={organizingPkg ? (collectionMemberships.get(organizingPkg.quizId) ?? []) : []}
+	busy={organizeBusy}
+	onClose={() => (organizingPkg = null)}
+	onToggle={handleToggleItemCollection}
+	onCreateAndAssign={handleCreateAndAssign}
 />
 
 <AddSheet
