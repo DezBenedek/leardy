@@ -1,5 +1,6 @@
 import { browser } from '$app/environment';
-import type { Lang, LoadProgress, PhonemeCoach } from 'phoneme-engine';
+import type { CoachingResult, Lang, LoadProgress, PhonemeCoach, ScoreOptions } from 'phoneme-engine';
+import { runAiExclusive } from './ai-gate';
 
 export const PHONEME_CACHE_NAME = 'phoneme-engine-v1';
 export const PHONEME_CORE_SIZE_MB = 80;
@@ -25,6 +26,28 @@ let sharedCoach: PhonemeCoach | null = null;
 const loadedLangs = new Set<Lang>();
 const loadingPromises = new Map<Lang, Promise<void>>();
 
+/* Tétlenség után a worker ONNX szálkészletével együtt leáll: addig csak a
+   memóriát foglalja, és a gépet is feleslegesen tartja ébren. */
+const PHONEME_IDLE_RELEASE_MS = 60_000;
+let idleReleaseTimer: ReturnType<typeof setTimeout> | null = null;
+
+function cancelIdleRelease(): void {
+	if (idleReleaseTimer !== null) {
+		clearTimeout(idleReleaseTimer);
+		idleReleaseTimer = null;
+	}
+}
+
+/** A fonéma worker 60 másodperc tétlenség utáni automatikus leállításának ütemezése. */
+export function schedulePhonemeCoachRelease(): void {
+	cancelIdleRelease();
+	if (!sharedCoach) return;
+	idleReleaseTimer = setTimeout(() => {
+		idleReleaseTimer = null;
+		resetSharedCoach();
+	}, PHONEME_IDLE_RELEASE_MS);
+}
+
 export function getPhonemeAssetBaseUrl(): string {
 	const custom = import.meta.env.VITE_PHONEME_ASSETS_URL as string | undefined;
 	return (custom && custom.trim() ? custom.trim() : '/phoneme-assets').replace(/\/+$/, '');
@@ -37,6 +60,7 @@ function absoluteAssetBaseUrl(): string {
 }
 
 function resetSharedCoach(): void {
+	cancelIdleRelease();
 	try {
 		sharedCoach?.destroy();
 	} catch {
@@ -174,9 +198,11 @@ export async function clearAllPhonemeCache(): Promise<void> {
 
 export async function getSharedPhonemeCoach(): Promise<PhonemeCoach> {
 	if (!browser) throw new Error('A kiejtésgyakorló csak böngészőben érhető el.');
+	cancelIdleRelease();
 	if (!sharedCoach) {
 		const { createPhonemeCoach } = await import('phoneme-engine');
-		sharedCoach = createPhonemeCoach({ assetBaseUrl: getPhonemeAssetBaseUrl() });
+		// Egy szál elég a rövid szavak pontozásához; a több szál csak a terhelést növeli.
+		sharedCoach = createPhonemeCoach({ assetBaseUrl: getPhonemeAssetBaseUrl(), preferredThreads: 1 });
 	}
 	return sharedCoach;
 }
@@ -185,31 +211,74 @@ export function isPhonemeLangLoaded(lang: Lang): boolean {
 	return loadedLangs.has(lang);
 }
 
+export function resetPhonemeCoach(): void {
+	resetSharedCoach();
+}
+
+export function isFatalCoachError(err: unknown): boolean {
+	const msg = (err instanceof Error ? err.message : String(err ?? '')).toLowerCase();
+	return (
+		msg.includes('crashed') ||
+		msg.includes('destroyed') ||
+		msg.includes('wasm abort') ||
+		msg.includes('out of memory') ||
+		msg.includes('memory access out of bounds')
+	);
+}
+
 export async function ensurePhonemeLanguage(
 	lang: Lang,
 	onProgress?: (p: LoadProgress) => void
 ): Promise<PhonemeCoach> {
 	const coach = await getSharedPhonemeCoach();
-	if (loadedLangs.has(lang)) return coach;
+	if (loadedLangs.has(lang) && sharedCoach === coach) return coach;
 	const existing = loadingPromises.get(lang);
 	if (existing) {
 		await existing;
-		return coach;
+		return await getSharedPhonemeCoach();
 	}
 	const task = coach
 		.loadLanguage(lang, onProgress)
 		.then(() => {
-			loadedLangs.add(lang);
+			if (sharedCoach === coach) {
+				loadedLangs.add(lang);
+			}
 		})
 		.catch((err) => {
 			// Hibánál ne maradjon bent sérült worker-példány újrapróbáláskor.
-			resetSharedCoach();
+			if (sharedCoach === coach) resetSharedCoach();
 			throw err;
 		})
 		.finally(() => {
-			loadingPromises.delete(lang);
+			if (loadingPromises.get(lang) === task) {
+				loadingPromises.delete(lang);
+			}
 		});
 	loadingPromises.set(lang, task);
 	await task;
+	if (sharedCoach !== coach) {
+		return ensurePhonemeLanguage(lang, onProgress);
+	}
+	schedulePhonemeCoachRelease();
 	return coach;
+}
+
+/** Pontozás a közös AI-kapun át, a nyelv szükség szerinti újratöltésével és
+ *  tétlenségi időzítővel: a közvetlen coach.scoreAudio helyett használandó. */
+export async function scoreWithPhonemeCoach(
+	audio: Float32Array,
+	word: string,
+	lang: Lang,
+	opts?: ScoreOptions
+): Promise<CoachingResult> {
+	cancelIdleRelease();
+	try {
+		return await runAiExclusive(async () => {
+			const coach = await ensurePhonemeLanguage(lang);
+			cancelIdleRelease();
+			return coach.scoreAudio(audio, word, lang, opts);
+		});
+	} finally {
+		schedulePhonemeCoachRelease();
+	}
 }
