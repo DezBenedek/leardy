@@ -37,6 +37,7 @@
 	},
 	"dependencies": {
 		"@lucide/svelte": "^1.42.0",
+		"@mintplex-labs/piper-tts-web": "^1.0.5",
 		"@tiptap/core": "^3.31.4",
 		"@tiptap/extension-highlight": "^3.31.4",
 		"@tiptap/extension-mathematics": "^3.31.4",
@@ -47,6 +48,7 @@
 		"@tiptap/starter-kit": "^3.31.4",
 		"katex": "^0.18.0",
 		"mathlive": "^0.111.1",
+		"onnxruntime-web": "^1.31.1",
 		"phoneme-engine": "link:../project_phoneme/web/packages/phoneme-engine",
 		"remark-gfm": "^4.0.1",
 		"remark-math": "^6.0.0",

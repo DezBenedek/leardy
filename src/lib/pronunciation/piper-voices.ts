@@ -1,0 +1,122 @@
+import type { VoiceId } from '@mintplex-labs/piper-tts-web';
+import type { Lang } from 'phoneme-engine';
+
+export type VoiceGender = 'male' | 'female';
+export type SupportedVoiceLang = 'en' | 'de' | 'it';
+
+export interface PiperVoiceSpec {
+	id: VoiceId;
+	label: string;
+	quality: string;
+	gender: VoiceGender;
+	sampleText: string;
+	approxSizeMb: number;
+}
+
+export interface LanguageVoiceGroup {
+	lang: SupportedVoiceLang;
+	title: string;
+	speechLang: string;
+	voices: Record<VoiceGender, PiperVoiceSpec>;
+}
+
+/** Piper TTS hangok angol, német és olasz nyelvhez (a @mintplex-labs/piper-tts-web által támogatott hivatalos modellek). */
+export const PIPER_LANGUAGE_GROUPS: LanguageVoiceGroup[] = [
+	{
+		lang: 'en',
+		title: 'Angol',
+		speechLang: 'en-GB',
+		voices: {
+			male: {
+				id: 'en_GB-northern_english_male-medium',
+				label: 'northern_english_male',
+				quality: 'medium',
+				gender: 'male',
+				sampleText: 'Hello, welcome to Leardy. Let us practice pronunciation together.',
+				approxSizeMb: 60
+			},
+			female: {
+				id: 'en_GB-alba-medium',
+				label: 'alba',
+				quality: 'medium',
+				gender: 'female',
+				sampleText: 'Hello, welcome to Leardy. Let us practice pronunciation together.',
+				approxSizeMb: 60
+			}
+		}
+	},
+	{
+		lang: 'de',
+		title: 'Német',
+		speechLang: 'de-DE',
+		voices: {
+			male: {
+				id: 'de_DE-thorsten-high',
+				label: 'thorsten',
+				quality: 'high',
+				gender: 'male',
+				sampleText: 'Hallo, willkommen bei Leardy. Lass uns zusammen die Aussprache üben.',
+				approxSizeMb: 109
+			},
+			female: {
+				id: 'de_DE-ramona-low',
+				label: 'ramona',
+				quality: 'low',
+				gender: 'female',
+				sampleText: 'Hallo, willkommen bei Leardy. Lass uns zusammen die Aussprache üben.',
+				approxSizeMb: 60
+			}
+		}
+	},
+	{
+		lang: 'it',
+		title: 'Olasz',
+		speechLang: 'it-IT',
+		voices: {
+			male: {
+				id: 'it_IT-riccardo-x_low',
+				label: 'riccardo',
+				quality: 'x_low',
+				gender: 'male',
+				sampleText: 'Ciao, benvenuto su Leardy. Esercitiamoci insieme nella pronuncia.',
+				approxSizeMb: 27
+			},
+			female: {
+				id: 'it_IT-paola-medium',
+				label: 'paola',
+				quality: 'medium',
+				gender: 'female',
+				sampleText: 'Ciao, benvenuto su Leardy. Esercitiamoci insieme nella pronuncia.',
+				approxSizeMb: 60
+			}
+		}
+	}
+];
+
+export function getVoiceGroup(lang: SupportedVoiceLang): LanguageVoiceGroup {
+	return PIPER_LANGUAGE_GROUPS.find((g) => g.lang === lang) ?? PIPER_LANGUAGE_GROUPS[0];
+}
+
+export function getVoiceSpec(lang: SupportedVoiceLang, gender: VoiceGender): PiperVoiceSpec {
+	return getVoiceGroup(lang).voices[gender];
+}
+
+/** Tantárgyhoz / beszédnyelvhez tartozó phoneme-engine nyelv felismerése (en, de, it). */
+export function phonemeLangForSpeechLang(speechLang?: string | null): SupportedVoiceLang | null {
+	const s = (speechLang ?? '').toLowerCase();
+	if (s.startsWith('en')) return 'en';
+	if (s.startsWith('de')) return 'de';
+	if (s.startsWith('it')) return 'it';
+	return null;
+}
+
+export function isSupportedVoiceLang(lang: Lang): lang is SupportedVoiceLang {
+	return lang === 'en' || lang === 'de' || lang === 'it';
+}
+
+export function speechLangForPhonemeLang(lang: Lang): string {
+	if (lang === 'en') return 'en-GB';
+	if (lang === 'de') return 'de-DE';
+	if (lang === 'it') return 'it-IT';
+	return 'es-ES';
+}

@@ -59,6 +59,10 @@ export interface AppSettings {
 	homeWords: boolean;
 	/** Kikapcsolt nyelvek a főoldali szógyakorlásnál (tantárgy azonosítók). */
 	hiddenWordSubjects: string[];
+	/** AI / Piper TTS hangválasztás nyelvenként (male | female). */
+	aiVoiceEn: 'male' | 'female';
+	aiVoiceDe: 'male' | 'female';
+	aiVoiceIt: 'male' | 'female';
 }
 
 export const DEFAULT_SETTINGS: AppSettings = {
@@ -81,7 +85,10 @@ export const DEFAULT_SETTINGS: AppSettings = {
 	readerFontScale: 1,
 	expandEditorTextareas: false,
 	homeWords: true,
-	hiddenWordSubjects: []
+	hiddenWordSubjects: [],
+	aiVoiceEn: 'female',
+	aiVoiceDe: 'male',
+	aiVoiceIt: 'female'
 };
 
 function clampCount(n: unknown): number {
@@ -143,6 +150,10 @@ function clampIdList(v: unknown): string[] {
 	return [...new Set(ids)].slice(0, 50);
 }
 
+function clampVoiceGender(v: unknown, fallback: 'male' | 'female'): 'male' | 'female' {
+	return v === 'male' || v === 'female' ? v : fallback;
+}
+
 export function loadSettings(): AppSettings {
 	if (!browser) return { ...DEFAULT_SETTINGS };
 	try {
@@ -169,7 +180,10 @@ export function loadSettings(): AppSettings {
 			readerFontScale: clampReaderFontScale(parsed.readerFontScale),
 			expandEditorTextareas: parsed.expandEditorTextareas === true,
 			homeWords: parsed.homeWords ?? DEFAULT_SETTINGS.homeWords,
-			hiddenWordSubjects: clampIdList(parsed.hiddenWordSubjects)
+			hiddenWordSubjects: clampIdList(parsed.hiddenWordSubjects),
+			aiVoiceEn: clampVoiceGender(parsed.aiVoiceEn, DEFAULT_SETTINGS.aiVoiceEn),
+			aiVoiceDe: clampVoiceGender(parsed.aiVoiceDe, DEFAULT_SETTINGS.aiVoiceDe),
+			aiVoiceIt: clampVoiceGender(parsed.aiVoiceIt, DEFAULT_SETTINGS.aiVoiceIt)
 		};
 	} catch {
 		return { ...DEFAULT_SETTINGS };
