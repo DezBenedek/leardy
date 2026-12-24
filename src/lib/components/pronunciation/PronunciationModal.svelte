@@ -8,8 +8,7 @@
 		Play,
 		RotateCcw,
 		Square,
-		Volume2,
-		X
+		Volume2
 	} from '@lucide/svelte';
 	import type {
 		CoachingResult,
@@ -22,6 +21,7 @@
 	} from 'phoneme-engine';
 	import { alignWordGraphemes } from 'phoneme-engine/core';
 	import { portal } from '$lib/components/SubjectPicker.svelte';
+	import Drawer from '$lib/components/Drawer.svelte';
 	import {
 		buildPronunciationSummary,
 		buildSegmentDetails,
@@ -527,13 +527,9 @@
 		selectedSegIndex = selectedSegIndex === idx ? null : idx;
 	}
 
+	// Az Escape kezelését a Drawer végzi (a canClose-on keresztül a pontozás ideje alatt nem zárható).
 	function onWindowKeydown(e: KeyboardEvent) {
 		if (!open) return;
-		if (e.key === 'Escape') {
-			e.preventDefault();
-			close();
-			return;
-		}
 		if (e.key === ' ' && !e.repeat) {
 			const t = e.target as HTMLElement | null;
 			if (t && (t.tagName === 'BUTTON' || t.tagName === 'A' || t.tagName === 'INPUT' || t.tagName === 'TEXTAREA')) {
@@ -547,40 +543,17 @@
 
 <svelte:window onkeydown={onWindowKeydown} />
 
-{#if open}
-	<div use:portal class="fixed inset-0 z-[110] flex items-center justify-center px-4" role="presentation">
-		<button
-			type="button"
-			tabindex="-1"
-			aria-label="Bezárás"
-			onclick={close}
-			class="absolute inset-0 bg-ink-900/55 backdrop-blur-[2px] dark:bg-black/70"
-		></button>
-
-		<!-- 3/5 magasság magasabb kijelzőkön, kisebb képernyőkön olvasható minimummal. -->
-		<div
-			role="dialog"
-			aria-modal="true"
-			aria-label="Kiejtés gyakorlás: {word}"
-			class="anim-pop relative flex h-[60dvh] max-h-[86dvh] min-h-[min(480px,88dvh)] w-full max-w-[440px] flex-col overflow-hidden rounded-[28px] border border-stone-200 bg-white shadow-2xl dark:border-white/10 dark:bg-stone-900"
-		>
-			<div class="flex shrink-0 items-center justify-between border-b border-stone-100 px-5 py-3 dark:border-white/10">
-				<span class="text-[12px] font-extrabold tracking-wider text-stone-400 uppercase dark:text-stone-500">
-					Kiejtés gyakorlás
-				</span>
-				<button
-					type="button"
-					disabled={!canClose}
-					onclick={close}
-					aria-label="Bezárás"
-					class="grid size-8 place-items-center rounded-full bg-stone-100 text-stone-500 transition hover:bg-stone-200 hover:text-ink-900 active:scale-95 disabled:opacity-40 dark:bg-white/10 dark:text-stone-300 dark:hover:bg-white/15 dark:hover:text-white"
-				>
-					<X size={17} aria-hidden="true" />
-				</button>
-			</div>
-
-			<div class="flex min-h-0 flex-1 flex-col items-center overflow-y-auto px-5 py-4 text-center" aria-live="polite">
-				<div class="my-auto w-full">
+<!-- A kiejtésgyakorló Drawer, mint a többi felugró; portálba téve, hogy a kvízablak (z-80) felett is megnyíljon. -->
+<div use:portal class="relative z-[110]">
+	<Drawer
+		{open}
+		label="Kiejtés gyakorlás: {word}"
+		title="Kiejtés gyakorlás"
+		onClose={close}
+		canClose={() => canClose}
+	>
+		<div class="flex flex-col items-center text-center" aria-live="polite">
+			<div class="w-full">
 					{#if result && segmentDetails.length > 0}
 						<p class="font-display flex flex-wrap items-baseline justify-center text-[32px] leading-tight font-extrabold tracking-tight sm:text-[36px]">
 							{#each segmentDetails as seg (`${seg.index}-${seg.text}`)}
@@ -782,7 +755,7 @@
 				</div>
 			</div>
 
-			<div class="flex shrink-0 flex-col items-center border-t border-stone-100 px-5 pt-3 pb-4 dark:border-white/10">
+			<div class="sticky bottom-0 -mx-5 -mb-5 mt-3 flex flex-col items-center border-t border-stone-100 bg-white px-5 pt-3 pb-5 dark:border-white/10 dark:bg-stone-900 sm:-mx-6 sm:-mb-6 sm:px-6 sm:pb-6">
 				{#if recording}
 					<div class="mb-2 flex h-5 items-center gap-2">
 						<div class="flex h-4 items-center gap-0.5" aria-hidden="true">
@@ -835,6 +808,5 @@
 					{/if}
 				</span>
 			</div>
-		</div>
-	</div>
-{/if}
+	</Drawer>
+</div>

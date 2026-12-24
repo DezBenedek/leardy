@@ -108,17 +108,11 @@
 	{/if}
 
 	{#if total > 0}
-		<section class="mt-4 rounded-[20px] border border-stone-200 bg-white p-4 dark:border-white/10 dark:bg-stone-900">
-			<div class="flex items-baseline justify-between gap-2">
-				<p class="text-[14px] font-bold text-ink-900 dark:text-white">Kész a gyakorlásra</p>
-				<p class="text-[13px] font-bold text-stone-500 tabular-nums dark:text-stone-400">{total} kérdés</p>
-			</div>
-			<div class="mt-3">
-				<Button block size="lg" onclick={startQuiz}>
-					<Play size={18} /> Kvíz indítása
-				</Button>
-			</div>
-		</section>
+		<div class="mt-4">
+			<Button block size="lg" onclick={startQuiz}>
+				<Play size={18} /> Kvíz indítása
+			</Button>
+		</div>
 
 		<div class="mt-4 divide-y divide-stone-100 overflow-hidden rounded-[20px] border border-stone-200 bg-white dark:divide-white/5 dark:border-white/10 dark:bg-stone-900">
 			{#each quiz.questions as q, index (q.id)}
