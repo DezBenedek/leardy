@@ -302,15 +302,24 @@
 						>
 							{#each (['male', 'female'] as const) as gender (gender)}
 								{@const selected = activeGender === gender}
+								{@const genderStored = storedVoices.has(group.voices[gender].id)}
 								<button
 									type="button"
 									aria-pressed={selected}
+									title={genderStored ? 'Letöltve' : undefined}
 									onclick={() => setGender(group.lang, gender)}
 									class={[
 										'h-7 rounded-[10px] px-2.5 text-[12px] font-bold transition active:scale-[0.97] motion-reduce:transition-none',
 										selected
-											? 'bg-white text-ink-900 shadow-sm dark:bg-stone-800 dark:text-white'
-											: 'text-stone-500 hover:text-ink-900 dark:text-stone-400 dark:hover:text-white'
+											? 'bg-white shadow-sm dark:bg-stone-800'
+											: genderStored
+												? 'hover:bg-white/60 dark:hover:bg-white/5'
+												: 'text-stone-500 hover:text-ink-900 dark:text-stone-400 dark:hover:text-white',
+										genderStored
+											? 'text-emerald-600 hover:text-emerald-700 dark:text-emerald-400 dark:hover:text-emerald-300'
+											: selected
+												? 'text-ink-900 dark:text-white'
+												: ''
 									]}
 								>
 									{gender === 'male' ? 'Férfi' : 'Nő'}
