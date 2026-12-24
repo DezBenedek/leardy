@@ -456,7 +456,7 @@
 											onpointerdown={(e) => e.stopPropagation()}
 											onpointerup={(e) => e.stopPropagation()}
 											aria-label="Kiejtés meghallgatása"
-											class="pointer-events-auto grid size-8 place-items-center rounded-full bg-stone-100 text-stone-500 transition hover:bg-stone-200 hover:text-ink-900 active:scale-95 dark:bg-white/10 dark:text-stone-300 dark:hover:bg-white/15"
+											class="pointer-events-auto grid size-8 place-items-center rounded-full bg-stone-100 text-stone-500 transition hover:bg-stone-200 hover:text-ink-900 active:scale-95 dark:bg-white/10 dark:text-stone-300 dark:hover:bg-white/15 dark:hover:text-white"
 										>
 											<Volume2 size={16} aria-hidden="true" />
 										</button>
@@ -561,7 +561,7 @@
 							onclick={undoLast}
 							aria-label="Előző kártya visszavonása"
 							title="Visszavonás"
-							class="grid min-h-[52px] w-[52px] shrink-0 place-items-center rounded-2xl border border-stone-200 bg-white text-stone-500 transition hover:bg-stone-50 hover:text-ink-900 active:scale-[0.97] dark:border-white/10 dark:bg-stone-900 dark:text-stone-300 dark:hover:bg-white/5"
+							class="grid min-h-[52px] w-[52px] shrink-0 place-items-center rounded-2xl border border-stone-200 bg-white text-stone-500 transition hover:bg-stone-50 hover:text-ink-900 active:scale-[0.97] dark:border-white/10 dark:bg-stone-900 dark:text-stone-300 dark:hover:bg-white/5 dark:hover:text-white"
 						>
 							<Undo2 size={20} aria-hidden="true" />
 						</button>
@@ -583,7 +583,7 @@
 							onclick={undoLast}
 							aria-label="Előző kártya visszavonása"
 							title="Visszavonás"
-							class="grid min-h-[52px] w-[52px] shrink-0 place-items-center rounded-2xl border border-stone-200 bg-white text-stone-500 transition hover:bg-stone-50 hover:text-ink-900 active:scale-[0.97] dark:border-white/10 dark:bg-stone-900 dark:text-stone-300 dark:hover:bg-white/5"
+							class="grid min-h-[52px] w-[52px] shrink-0 place-items-center rounded-2xl border border-stone-200 bg-white text-stone-500 transition hover:bg-stone-50 hover:text-ink-900 active:scale-[0.97] dark:border-white/10 dark:bg-stone-900 dark:text-stone-300 dark:hover:bg-white/5 dark:hover:text-white"
 						>
 							<Undo2 size={20} aria-hidden="true" />
 						</button>

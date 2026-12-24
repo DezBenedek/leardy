@@ -171,7 +171,7 @@
 					type="button"
 					onclick={speakPrompt}
 					aria-label="Kiejtés meghallgatása"
-					class="absolute top-3 right-3 grid size-8 place-items-center rounded-full bg-stone-100 text-stone-500 transition hover:bg-stone-200 hover:text-ink-900 dark:bg-white/10 dark:text-stone-300"
+					class="absolute top-3 right-3 grid size-8 place-items-center rounded-full bg-stone-100 text-stone-500 transition hover:bg-stone-200 hover:text-ink-900 dark:bg-white/10 dark:text-stone-300 dark:hover:bg-white/15 dark:hover:text-white"
 				>
 					<Volume2 size={16} aria-hidden="true" />
 				</button>

@@ -534,7 +534,7 @@
 			type="button"
 			onclick={() => (modeSheetOpen = true)}
 			aria-haspopup="dialog"
-			class="inline-flex h-9 shrink-0 items-center gap-1 rounded-full bg-stone-100 px-3 text-[12px] font-bold text-stone-600 transition hover:bg-stone-200 hover:text-ink-900 active:scale-95 dark:bg-white/10 dark:text-stone-200 dark:hover:bg-white/15"
+			class="inline-flex h-9 shrink-0 items-center gap-1 rounded-full bg-stone-100 px-3 text-[12px] font-bold text-stone-600 transition hover:bg-stone-200 hover:text-ink-900 active:scale-95 dark:bg-white/10 dark:text-stone-200 dark:hover:bg-white/15 dark:hover:text-white"
 		>
 			{practiceModeLabel(practiceMode)}
 			<ChevronDown size={14} aria-hidden="true" />
