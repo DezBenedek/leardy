@@ -15,6 +15,7 @@
 	import { loadScope, saveScope } from '$lib/platform/scope';
 	import { toast } from '$lib/state/toast.svelte';
 	import IconButton from '$lib/ui/IconButton.svelte';
+	import Chip from '$lib/ui/Chip.svelte';
 	import SearchInput from '$lib/ui/SearchInput.svelte';
 	import AddSheet from './AddSheet.svelte';
 	import CollectionsSheet from './CollectionsSheet.svelte';
@@ -35,7 +36,18 @@
 		setItemCollectionsApi
 	} from './collections-api';
 	import { fetchLevelsRaw, fetchLibraryRaw, fetchSubjectsRaw } from './library-api';
-	import { describe, LIB_SORT_KEY, loadLibSort, markFromLibrary, pkgHaystack } from './library-format';
+	import { describe, LIB_SORT_KEY, loadLibSort, markFromLibrary } from './library-format';
+	import {
+		type FeladatItem,
+		type FeladatKind,
+		fetchMindmapsRaw,
+		fetchPersonalQuizzesRaw,
+		type MindmapSummary,
+		mindmapToFeladatItem,
+		packageToFeladatItem,
+		type PersonalQuizSummary,
+		quizToFeladatItem
+	} from './library-items';
 	import { filterLevelLabel, libSortOptions } from './library-ui';
 
 	const tutorial = getTutorial();
@@ -59,6 +71,8 @@
 	const subjectsQ = new Query<Subject[]>();
 	const levelsQ = new Query<LevelNode[]>();
 	const libraryQ = new Query<Package[]>();
+	const pquizQ = new Query<PersonalQuizSummary[]>();
+	const mindmapQ = new Query<MindmapSummary[]>();
 	const collectionsQ = new Query<Collection[]>();
 
 	// Első paint előtti előtöltés: visszalépéskor rögtön adat, skeleton nélkül.
@@ -66,19 +80,31 @@
 		subjectsQ.prime('subjects', SUBJECTS_STALE);
 		levelsQ.prime(subjectId ? `levels:${subjectId}` : null, LEVELS_STALE);
 		libraryQ.prime('library', LIB_STALE);
+		pquizQ.prime('personal-quizzes', LIB_STALE);
+		mindmapQ.prime('mindmaps', LIB_STALE);
 		collectionsQ.prime('collections', COL_STALE);
 	});
 
 	let subjects = $derived(subjectsQ.data ?? []);
 	let levels = $derived(levelsQ.data ?? []);
 	let library = $derived(libraryQ.data ?? []);
+	let personalQuizzes = $derived(pquizQ.data ?? []);
+	let mindmaps = $derived(mindmapQ.data ?? []);
 	let collections = $state<Collection[]>([]);
 	$effect(() => {
 		if (collectionsQ.data) collections = collectionsQ.data;
 	});
-	let loading = $derived(libraryQ.loading);
+	let loading = $derived(libraryQ.loading && pquizQ.loading && mindmapQ.loading);
 
-	let libraryKeys = $derived(new Set(library.map((p) => p.quizId)));
+	let allItems = $derived<FeladatItem[]>([
+		...library.map((p) => packageToFeladatItem(p, (pkg) => describe(pkg, subjectId, levelId))),
+		...personalQuizzes.map((q) => quizToFeladatItem(q, subjectId)),
+		...mindmaps.map((m) => mindmapToFeladatItem(m, subjectId))
+	]);
+	let availableKindCount = $derived(new Set(allItems.map((item) => item.kind)).size);
+	let kindFilter = $state<'all' | FeladatKind>('all');
+
+	let allItemKeys = $derived(new Set(allItems.map((i) => i.key)));
 	let collectionMemberships = $derived.by(() => {
 		const map = new Map<string, string[]>();
 		for (const c of collections) {
@@ -91,7 +117,7 @@
 		return map;
 	});
 	let unassignedCount = $derived(
-		library.filter((p) => (collectionMemberships.get(p.quizId)?.length ?? 0) === 0).length
+		allItems.filter((i) => (collectionMemberships.get(i.key)?.length ?? 0) === 0).length
 	);
 	let activeCollection = $derived(collections.find((c) => c.id === collectionId) ?? null);
 	let activeCollectionLabel = $derived(
@@ -102,21 +128,21 @@
 	function countForCollection(id: string): number {
 		const col = collections.find((c) => c.id === id);
 		if (!col) return 0;
-		return col.itemKeys.filter((k) => libraryKeys.has(k)).length;
+		return col.itemKeys.filter((k) => allItemKeys.has(k)).length;
 	}
 	function collectionCountForItem(itemKey: string): number {
 		return collectionMemberships.get(itemKey)?.length ?? 0;
 	}
 
 	let collectionsOpen = $state(false);
-	let organizingPkg = $state<Package | null>(null);
+	let organizingItem = $state<FeladatItem | null>(null);
 	let organizeBusy = $state(false);
 
-	/** A lenyílókban csak olyan tantárgy/tananyag szerepel, amihez van könyvtári csomag. */
-	let libSubjects = $derived(subjects.filter((s) => library.some((p) => p.subjectId === s.id)));
+	/** A lenyílókban csak olyan tantárgy/tananyag szerepel, amihez van elem. */
+	let libSubjects = $derived(subjects.filter((s) => allItems.some((i) => i.subjectId === s.id)));
 	let libLevels = $derived(
 		levels.filter((l) =>
-			library.some((p) => p.levelId === l.id && (!p.subjectId || p.subjectId === subjectId))
+			allItems.some((i) => i.levelId === l.id && (!i.subjectId || i.subjectId === subjectId))
 		)
 	);
 
@@ -148,20 +174,20 @@
 		(subjectId ? 1 : 0) + (levelId ? 1 : 0) + (origin !== 'all' ? 1 : 0) + (sortId !== 'recent' ? 1 : 0)
 	);
 
-	/** Csomagszám tantárgyanként és tananyagonként a szűrő-drawer felirataihoz. */
+	/** Elemszám tantárgyanként és tananyagonként a szűrő-drawer felirataihoz. */
 	let libCountBySubject = $derived.by(() => {
 		const m = new Map<string, number>();
-		for (const p of library) {
-			if (!p.subjectId) continue;
-			m.set(p.subjectId, (m.get(p.subjectId) ?? 0) + 1);
+		for (const i of allItems) {
+			if (!i.subjectId) continue;
+			m.set(i.subjectId, (m.get(i.subjectId) ?? 0) + 1);
 		}
 		return m;
 	});
 	let libCountByLevel = $derived.by(() => {
 		const m = new Map<string, number>();
-		for (const p of library) {
-			if (!p.levelId) continue;
-			m.set(p.levelId, (m.get(p.levelId) ?? 0) + 1);
+		for (const i of allItems) {
+			if (!i.levelId) continue;
+			m.set(i.levelId, (m.get(i.levelId) ?? 0) + 1);
 		}
 		return m;
 	});
@@ -170,24 +196,26 @@
 		subjectId = '';
 		levelId = '';
 		origin = 'all';
+		kindFilter = 'all';
 		sortId = 'recent';
 	}
 
-	/** Szűrés a könyvtárra (gyűjtemény + eredet + kereső + tantárgy/szint). */
+	/** Szűrés a Feladataim listára (gyűjtemény + típus + eredet + kereső + tantárgy/szint). */
 	let filtered = $derived(
-		library.filter((p) => {
+		allItems.filter((item) => {
 			if (collectionId === '__none__') {
-				if ((collectionMemberships.get(p.quizId)?.length ?? 0) > 0) return false;
+				if ((collectionMemberships.get(item.key)?.length ?? 0) > 0) return false;
 			} else if (collectionId) {
-				if (!activeCollection?.itemKeys.includes(p.quizId)) return false;
+				if (!activeCollection?.itemKeys.includes(item.key)) return false;
 			}
-			if (origin === 'mine' && !p.mine) return false;
-			if (origin === 'saved' && p.mine) return false;
+			if (kindFilter !== 'all' && item.kind !== kindFilter) return false;
+			if (origin === 'mine' && !item.mine) return false;
+			if (origin === 'saved' && item.mine) return false;
 			const q = normHu(query.trim());
-			if (q && !pkgHaystack(p).includes(q)) return false;
-			if (p.mine && !p.subjectId) return true;
-			if (subjectId && p.subjectId !== subjectId) return false;
-			if (levelId && p.levelId !== levelId) return false;
+			if (q && !item.searchHaystack.includes(q)) return false;
+			if (item.mine && !item.subjectId) return true;
+			if (subjectId && item.subjectId !== subjectId) return false;
+			if (levelId && item.levelId !== levelId) return false;
 			return true;
 		})
 	);
@@ -197,12 +225,12 @@
 		if (sortId === 'name') {
 			list.sort((a, b) => a.title.localeCompare(b.title, 'hu'));
 		} else if (sortId === 'cards') {
-			list.sort((a, b) => b.questionCount - a.questionCount || a.title.localeCompare(b.title, 'hu'));
+			list.sort((a, b) => b.itemCount - a.itemCount || a.title.localeCompare(b.title, 'hu'));
 		} else {
 			const opened = loadDeckOpened();
 			list.sort((a, b) => {
-				const ta = opened[a.quizId] ?? 0;
-				const tb = opened[b.quizId] ?? 0;
+				const ta = opened[a.key] ?? a.updatedAt * 1000;
+				const tb = opened[b.key] ?? b.updatedAt * 1000;
 				if (ta !== tb) return tb - ta;
 				return a.title.localeCompare(b.title, 'hu');
 			});
@@ -210,18 +238,19 @@
 		return list;
 	});
 
-	// Nézet + új csomag
+	// Nézet + új elem (kártya, kvíz vagy gondolattérkép)
 	let deckOpen = $state(false);
+	let createKind = $state<FeladatKind>('cards');
 	let picker = $state<'subject' | null>(null);
 	let dTitle = $state('');
 	let dDescription = $state('');
 	let dSubject = $state('');
 	let dBusy = $state(false);
-	/** Automatikus típus a választott tantárgy alapján: nyelvnél Szókártya, máshol Tanulókártya. */
 
 	let dSubjectTitle = $derived(subjects.find((s) => s.id === dSubject)?.title ?? '');
 
-	function openDeckSheet() {
+	function openCreateSheet(kind: FeladatKind) {
+		createKind = kind;
 		dTitle = '';
 		dDescription = '';
 		dSubject = subjectId;
@@ -235,19 +264,73 @@
 		picker = null;
 	}
 
-	async function saveDeck() {
-		if (!dTitle.trim()) {
-			toast.warning('Hiányzik a cím', 'Add meg a csomag címét!');
+	async function assignToActiveCollection(newKey: string) {
+		if (!collectionId || collectionId === '__none__' || !activeCollection) return;
+		try {
+			await setItemCollectionsApi(newKey, [collectionId]);
+			collections = collections.map((c) =>
+				c.id === collectionId && !c.itemKeys.includes(newKey)
+					? { ...c, itemKeys: [...c.itemKeys, newKey] }
+					: c
+			);
+			collectionsQ.touch();
+		} catch {
+			// az elem létrejött, a besorolás később módosítható
+		}
+	}
+
+	async function saveNewItem() {
+		const title = dTitle.trim();
+		if (!title) {
+			toast.warning('Hiányzik a cím', 'Add meg a címet!');
 			return;
 		}
 		if (dBusy) return;
 		dBusy = true;
 		try {
+			if (createKind === 'quiz') {
+				const res = await mutationFetch('/api/personal-quizzes', {
+					method: 'POST',
+					headers: { 'content-type': 'application/json' },
+					body: JSON.stringify({
+						title,
+						description: dDescription.trim(),
+						subjectId: dSubject || undefined
+					})
+				});
+				const j = await res.json().catch(() => ({}));
+				if (!res.ok) throw new Error(j.error ?? 'Hiba történt.');
+				await assignToActiveCollection(`pquiz:${j.id}`);
+				toast.success('Kvíz létrehozva!', 'Add hozzá az első kérdéseket.');
+				deckOpen = false;
+				pquizQ.touch();
+				void goto(`/feladataim/kviz/${encodeURIComponent(j.id)}/edit`);
+				return;
+			}
+			if (createKind === 'mindmap') {
+				const res = await mutationFetch('/api/mindmaps', {
+					method: 'POST',
+					headers: { 'content-type': 'application/json' },
+					body: JSON.stringify({
+						title,
+						description: dDescription.trim(),
+						subjectId: dSubject || undefined
+					})
+				});
+				const j = await res.json().catch(() => ({}));
+				if (!res.ok) throw new Error(j.error ?? 'Hiba történt.');
+				await assignToActiveCollection(`mindmap:${j.id}`);
+				toast.success('Gondolattérkép létrehozva!', 'Koppints a + gombra az ágakhoz.');
+				deckOpen = false;
+				mindmapQ.touch();
+				void goto(`/feladataim/terkep/${encodeURIComponent(j.id)}`);
+				return;
+			}
 			const res = await mutationFetch('/api/decks', {
 				method: 'POST',
 				headers: { 'content-type': 'application/json' },
 				body: JSON.stringify({
-					title: dTitle.trim(),
+					title,
 					description: dDescription.trim(),
 					kind: 'cards',
 					subjectId: dSubject || undefined
@@ -255,20 +338,7 @@
 			});
 			const j = await res.json().catch(() => ({}));
 			if (!res.ok) throw new Error(j.error ?? 'Hiba történt.');
-			if (collectionId && collectionId !== '__none__' && activeCollection && j.id) {
-				const newKey = `deck:${j.id}`;
-				try {
-					await setItemCollectionsApi(newKey, [collectionId]);
-					collections = collections.map((c) =>
-						c.id === collectionId && !c.itemKeys.includes(newKey)
-							? { ...c, itemKeys: [...c.itemKeys, newKey] }
-							: c
-					);
-					collectionsQ.touch();
-				} catch {
-					// a csomag létrejött, a besorolás később módosítható
-				}
-			}
+			if (j.id) await assignToActiveCollection(`deck:${j.id}`);
 			toast.success('Csomag létrehozva!', 'Vedd fel a kártyákat a szerkesztőben.');
 			deckOpen = false;
 			libraryQ.touch();
@@ -311,6 +381,14 @@
 
 	$effect(() => {
 		libraryQ.load('library', fetchLibraryRaw, LIB_TTL, LIB_STALE);
+	});
+
+	$effect(() => {
+		pquizQ.load('personal-quizzes', fetchPersonalQuizzesRaw, LIB_TTL, LIB_STALE);
+	});
+
+	$effect(() => {
+		mindmapQ.load('mindmaps', fetchMindmapsRaw, LIB_TTL, LIB_STALE);
 	});
 
 	$effect(() => {
@@ -381,9 +459,9 @@
 	}
 
 	async function handleToggleItemCollection(colId: string): Promise<void> {
-		const pkg = organizingPkg;
-		if (!pkg || organizeBusy) return;
-		const itemKey = pkg.quizId;
+		const item = organizingItem;
+		if (!item || organizeBusy) return;
+		const itemKey = item.key;
 		const current = collectionMemberships.get(itemKey) ?? [];
 		const next = current.includes(colId) ? current.filter((x) => x !== colId) : [...current, colId];
 		organizeBusy = true;
@@ -408,17 +486,17 @@
 	}
 
 	async function handleCreateAndAssign(title: string): Promise<boolean> {
-		const pkg = organizingPkg;
-		if (!pkg || organizeBusy) return false;
+		const item = organizingItem;
+		if (!item || organizeBusy) return false;
 		organizeBusy = true;
 		try {
 			const created = await createCollectionApi(title);
-			const itemKey = pkg.quizId;
+			const itemKey = item.key;
 			const current = collectionMemberships.get(itemKey) ?? [];
 			await setItemCollectionsApi(itemKey, [...current, created.id]);
 			collections = [...collections, { ...created, itemKeys: [itemKey] }];
 			collectionsQ.touch();
-			toast.success('Gyűjtemény létrehozva!', `Hozzáadva: ${pkg.title}`);
+			toast.success('Gyűjtemény létrehozva!', `Hozzáadva: ${item.title}`);
 			return true;
 		} catch (e) {
 			toast.error('Nem sikerült létrehozni', e instanceof Error ? e.message : 'Hiba történt.');
@@ -511,15 +589,24 @@
 	</div>
 </div>
 
+{#if availableKindCount > 1}
+	<div class="no-scrollbar mt-3 flex gap-1.5 overflow-x-auto pb-0.5" role="group" aria-label="Típus szűrő">
+		{#each [{ id: 'all', label: 'Mind' }, { id: 'cards', label: 'Kártya' }, { id: 'quiz', label: 'Kvíz' }, { id: 'mindmap', label: 'Térkép' }] as t (t.id)}
+			<Chip selected={kindFilter === t.id} onclick={() => (kindFilter = t.id as typeof kindFilter)}>
+				{t.label}
+			</Chip>
+		{/each}
+	</div>
+{/if}
+
 <LibraryList
 	loading={loading}
-	libraryEmpty={library.length === 0}
+	libraryEmpty={allItems.length === 0}
 	collectionFilterActive={collectionId !== ''}
 	collectionTitle={collectionId ? activeCollectionLabel : ''}
 	{visible}
-	describe={(p) => describe(p, subjectId, levelId)}
 	collectionCountFor={collectionCountForItem}
-	onOrganize={(pkg) => (organizingPkg = pkg)}
+	onOrganize={(item) => (organizingItem = item)}
 	onNavigate={markFromLibrary}
 />
 
@@ -528,7 +615,7 @@
 	onClose={() => (collectionsOpen = false)}
 	{collections}
 	selectedId={collectionId}
-	totalCount={library.length}
+	totalCount={allItems.length}
 	{unassignedCount}
 	countFor={countForCollection}
 	onSelect={(id) => {
@@ -541,12 +628,12 @@
 />
 
 <ItemCollectionsSheet
-	open={organizingPkg !== null}
-	itemTitle={organizingPkg?.title ?? ''}
+	open={organizingItem !== null}
+	itemTitle={organizingItem?.title ?? ''}
 	{collections}
-	selectedIds={organizingPkg ? (collectionMemberships.get(organizingPkg.quizId) ?? []) : []}
+	selectedIds={organizingItem ? (collectionMemberships.get(organizingItem.key) ?? []) : []}
 	busy={organizeBusy}
-	onClose={() => (organizingPkg = null)}
+	onClose={() => (organizingItem = null)}
 	onToggle={handleToggleItemCollection}
 	onCreateAndAssign={handleCreateAndAssign}
 />
@@ -558,9 +645,9 @@
 		addOpen = false;
 		void goto('/kartyak/felfedezes');
 	}}
-	onCreate={() => {
+	onCreate={(kind) => {
 		addOpen = false;
-		openDeckSheet();
+		openCreateSheet(kind);
 	}}
 />
 
@@ -607,13 +694,14 @@
 
 <DeckSheet
 	open={deckOpen}
+	kind={createKind}
 	onClose={() => (deckOpen = false)}
 	bind:dTitle
 	bind:dDescription
 	{dSubjectTitle}
 	{dBusy}
 	onPickSubject={() => (picker = 'subject')}
-	onSave={saveDeck}
+	onSave={saveNewItem}
 />
 
 <DeckPickerSheets

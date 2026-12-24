@@ -6,6 +6,7 @@
 
 	interface Props {
 		open: boolean;
+		kind?: 'cards' | 'quiz' | 'mindmap';
 		onClose: () => void;
 		dTitle: string;
 		dDescription: string;
@@ -17,6 +18,7 @@
 
 	let {
 		open,
+		kind = 'cards',
 		onClose,
 		dTitle = $bindable(),
 		dDescription = $bindable(),
@@ -25,16 +27,39 @@
 		onPickSubject,
 		onSave
 	}: Props = $props();
+
+	const copy = $derived(
+		kind === 'quiz'
+			? {
+					heading: 'Új kvíz',
+					titlePlaceholder: 'Pl. Francia forradalom kvíz',
+					descPlaceholder: 'Pl. Gyakorló kérdések a pénteki dolgozatra.',
+					cta: 'Kvíz létrehozása'
+				}
+			: kind === 'mindmap'
+				? {
+						heading: 'Új gondolattérkép',
+						titlePlaceholder: 'Pl. II. világháború okai',
+						descPlaceholder: 'Pl. Fő okok, szövetségi rendszerek és következmények.',
+						cta: 'Gondolattérkép létrehozása'
+					}
+				: {
+						heading: 'Új kártyacsomag',
+						titlePlaceholder: 'Pl. Angol szavak 1',
+						descPlaceholder: 'Pl. Alap szavak utazáshoz.',
+						cta: 'Csomag létrehozása'
+					}
+	);
 </script>
 
-<Sheet {open} label="Új kártyacsomag" title="Új kártyacsomag" {onClose}>
+<Sheet {open} label={copy.heading} title={copy.heading} {onClose}>
 	<p class="mt-1 text-sm text-stone-500 dark:text-stone-400">Alapértelmezetten csak te látod.</p>
 	<label class="mt-4 block text-[13px] font-semibold text-ink-900 dark:text-white" for="deck-title">
 		Cím
 		<input
 			id="deck-title"
 			bind:value={dTitle}
-			placeholder="Pl. Angol szavak 1"
+			placeholder={copy.titlePlaceholder}
 			maxlength={80}
 			class="mt-1.5 {cardInput} w-full"
 		/>
@@ -44,7 +69,7 @@
 		<textarea
 			id="deck-description"
 			bind:value={dDescription}
-			placeholder="Pl. Alap szavak utazáshoz."
+			placeholder={copy.descPlaceholder}
 			maxlength={500}
 			rows={3}
 			class="mt-1.5 {cardInput} w-full resize-none"
@@ -63,7 +88,7 @@
 	</div>
 	<div class="mt-4">
 		<Button block size="lg" disabled={dBusy} onclick={onSave}>
-			{dBusy ? 'Mentés…' : 'Csomag létrehozása'}
+			{dBusy ? 'Mentés…' : copy.cta}
 		</Button>
 	</div>
 </Sheet>
