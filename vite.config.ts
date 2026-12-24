@@ -1,9 +1,9 @@
-import { createReadStream, existsSync, statSync } from 'node:fs';
+import { createReadStream, existsSync, realpathSync, statSync } from 'node:fs';
 import { extname, join, resolve } from 'node:path';
 import { sveltekit } from '@sveltejs/kit/vite';
 import tailwindcss from '@tailwindcss/vite';
 import { SvelteKitPWA } from '@vite-pwa/sveltekit';
-import { defineConfig, type Plugin } from 'vite';
+import { defineConfig, searchForWorkspaceRoot, type Plugin } from 'vite';
 import { pwaManifest } from './src/lib/app/pwa-manifest';
 
 const PHONEME_MIME: Record<string, string> = {
@@ -17,7 +17,18 @@ const PHONEME_MIME: Record<string, string> = {
 	'.json': 'application/json'
 };
 
+const PHONEME_REPO_DIR = resolve(__dirname, '../project_phoneme');
 const PHONEME_ASSETS_DIR = resolve(__dirname, '../project_phoneme/web/assets/phoneme-assets');
+// macOS NFD útvonal + böngészős NFC URL miatt mindkét normalizált alakot engedélyezzük.
+const PHONEME_ALLOW_DIRS = [
+	...new Set(
+		[
+			searchForWorkspaceRoot(process.cwd()),
+			PHONEME_REPO_DIR,
+			...(existsSync(PHONEME_REPO_DIR) ? [realpathSync(PHONEME_REPO_DIR)] : [])
+		].flatMap((dir) => [dir, dir.normalize('NFC'), dir.normalize('NFD')])
+	)
+];
 
 /** A linkelt project_phoneme assetek lokális kiszolgálása a static/ és a PWA precache terhelése nélkül. */
 function servePhonemeAssets(): Plugin {
@@ -56,7 +67,10 @@ function servePhonemeAssets(): Plugin {
 export default defineConfig({
 	server: {
 		host: true,
-		allowedHosts: true
+		allowedHosts: true,
+		fs: {
+			allow: PHONEME_ALLOW_DIRS
+		}
 	},
 	define: {
 		__APP_BUILD_TIME__: JSON.stringify(new Date().toISOString())
