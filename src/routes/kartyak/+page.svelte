@@ -22,7 +22,6 @@
 	import DeckSheet from './DeckSheet.svelte';
 	import FilterPickerSheets from './FilterPickerSheets.svelte';
 	import FilterSheet from './FilterSheet.svelte';
-	import ItemCollectionsSheet from './ItemCollectionsSheet.svelte';
 	import LibraryList from './LibraryList.svelte';
 	import {
 		type Collection,
@@ -128,13 +127,8 @@
 		if (!col) return 0;
 		return col.itemKeys.filter((k) => allItemKeys.has(k)).length;
 	}
-	function collectionCountForItem(itemKey: string): number {
-		return collectionMemberships.get(itemKey)?.length ?? 0;
-	}
 
 	let collectionsOpen = $state(false);
-	let organizingItem = $state<FeladatItem | null>(null);
-	let organizeBusy = $state(false);
 
 	/** A lenyílókban csak olyan tantárgy/tananyag szerepel, amihez van elem. */
 	let libSubjects = $derived(subjects.filter((s) => allItems.some((i) => i.subjectId === s.id)));
@@ -459,54 +453,6 @@
 			toast.error('Nem sikerült törölni', e instanceof Error ? e.message : 'Hiba történt.');
 		}
 	}
-
-	async function handleToggleItemCollection(colId: string): Promise<void> {
-		const item = organizingItem;
-		if (!item || organizeBusy) return;
-		const itemKey = item.key;
-		const current = collectionMemberships.get(itemKey) ?? [];
-		const next = current.includes(colId) ? current.filter((x) => x !== colId) : [...current, colId];
-		organizeBusy = true;
-		try {
-			const saved = await setItemCollectionsApi(itemKey, next);
-			const savedSet = new Set(saved);
-			collections = collections.map((c) => {
-				const has = c.itemKeys.includes(itemKey);
-				const want = savedSet.has(c.id);
-				if (has === want) return c;
-				return {
-					...c,
-					itemKeys: want ? [...c.itemKeys, itemKey] : c.itemKeys.filter((k) => k !== itemKey)
-				};
-			});
-			collectionsQ.touch();
-		} catch (e) {
-			toast.error('Nem sikerült menteni', e instanceof Error ? e.message : 'Hiba történt.');
-		} finally {
-			organizeBusy = false;
-		}
-	}
-
-	async function handleCreateAndAssign(title: string): Promise<boolean> {
-		const item = organizingItem;
-		if (!item || organizeBusy) return false;
-		organizeBusy = true;
-		try {
-			const created = await createCollectionApi(title);
-			const itemKey = item.key;
-			const current = collectionMemberships.get(itemKey) ?? [];
-			await setItemCollectionsApi(itemKey, [...current, created.id]);
-			collections = [...collections, { ...created, itemKeys: [itemKey] }];
-			collectionsQ.touch();
-			toast.success('Gyűjtemény létrehozva!', `Hozzáadva: ${item.title}`);
-			return true;
-		} catch (e) {
-			toast.error('Nem sikerült létrehozni', e instanceof Error ? e.message : 'Hiba történt.');
-			return false;
-		} finally {
-			organizeBusy = false;
-		}
-	}
 </script>
 
 <svelte:head>
@@ -597,8 +543,6 @@
 	collectionFilterActive={collectionId !== ''}
 	collectionTitle={collectionId ? activeCollectionLabel : ''}
 	{visible}
-	collectionCountFor={collectionCountForItem}
-	onOrganize={(item) => (organizingItem = item)}
 	onNavigate={markFromLibrary}
 />
 
@@ -617,17 +561,6 @@
 	onCreate={handleCreateCollection}
 	onRename={handleRenameCollection}
 	onDelete={handleDeleteCollection}
-/>
-
-<ItemCollectionsSheet
-	open={organizingItem !== null}
-	itemTitle={organizingItem?.title ?? ''}
-	{collections}
-	selectedIds={organizingItem ? (collectionMemberships.get(organizingItem.key) ?? []) : []}
-	busy={organizeBusy}
-	onClose={() => (organizingItem = null)}
-	onToggle={handleToggleItemCollection}
-	onCreateAndAssign={handleCreateAndAssign}
 />
 
 <AddSheet
