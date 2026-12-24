@@ -38,6 +38,26 @@
 				if (meta) meta.setAttribute('content', dark ? '#0c0a09' : '#ffffff');
 				// Megjelenési beállítások az első paint előtt (villanás ellen).
 				var raw = localStorage.getItem('leardy-settings');
+				var toHex = function (r, g, b) {
+					var c = function (n) {
+						n = Math.round(Math.min(255, Math.max(0, n))).toString(16);
+						return n.length === 1 ? '0' + n : n;
+					};
+					return '#' + c(r) + c(g) + c(b);
+				};
+				var applyBrand = function (base) {
+					var m = /^#([0-9a-f]{6})$/.exec(String(base || '').trim().toLowerCase());
+					if (!m) return;
+					var r = parseInt(m[1].slice(0, 2), 16);
+					var g = parseInt(m[1].slice(2, 4), 16);
+					var b = parseInt(m[1].slice(4, 6), 16);
+					var root = document.documentElement.style;
+					root.setProperty('--color-brand-50', toHex(r * 0.12 + 255 * 0.88, g * 0.12 + 255 * 0.88, b * 0.12 + 255 * 0.88));
+					root.setProperty('--color-brand-100', toHex(r * 0.2 + 255 * 0.8, g * 0.2 + 255 * 0.8, b * 0.2 + 255 * 0.8));
+					root.setProperty('--color-brand-500', toHex(r, g, b));
+					root.setProperty('--color-brand-600', toHex(r * 0.88, g * 0.88, b * 0.88));
+					root.setProperty('--color-brand-700', toHex(r * 0.66, g * 0.66, b * 0.66));
+				};
 				if (raw) {
 					var s = JSON.parse(raw);
 					var allowedFonts = ['system', 'modern', 'plus-jakarta', 'dm-sans', 'nunito', 'lexend', 'atkinson', 'outfit', 'space-grotesk', 'book', 'lora', 'merriweather', 'jetbrains-mono', 'excalifont', 'patrick-hand'];
@@ -47,6 +67,7 @@
 					if (s && s.compactList) document.documentElement.classList.add('compact');
 					var scale = s && typeof s.readerFontScale === 'number' && isFinite(s.readerFontScale) ? Math.min(1.5, Math.max(0.85, s.readerFontScale)) : 1;
 					document.documentElement.style.setProperty('--reader-scale', String(scale));
+					if (s && s.brandColor) applyBrand(s.brandColor);
 				} else {
 					document.documentElement.dataset.lefontfam = 'system';
 				}

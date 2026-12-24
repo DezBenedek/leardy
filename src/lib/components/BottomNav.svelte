@@ -22,7 +22,7 @@
 	let pathname = $derived(page.url.pathname);
 	let primary = $derived(primaryNav());
 	let moreItems = $derived(overflowNav(auth.user?.role, auth.user?.is_admin));
-	/** Egyetlen túlcsorduló elem (jellemzően a Kártyák) külön fülként is kifér. */
+	/** Egyetlen túlcsorduló elem (jellemzően a Feladataim) külön fülként is kifér. */
 	let directExtra = $derived(moreItems.length === 1 ? moreItems[0] : null);
 	let moreOpen = $state(false);
 </script>

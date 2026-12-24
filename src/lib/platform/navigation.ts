@@ -12,7 +12,7 @@ const CORE: NavItem[] = [
 	{ href: '/tanterem', label: 'Tanterem', tagline: 'Osztályok és dolgozatok' }
 ];
 
-const LIBRARY: NavItem = { href: '/kartyak', label: 'Kártyák', tagline: 'Szókártyacsomagok' };
+const LIBRARY: NavItem = { href: '/kartyak', label: 'Feladataim', tagline: 'Feladataid' };
 
 export interface AdminNavItem extends NavItem {
 	icon: 'school' | 'shield' | 'code' | 'books';

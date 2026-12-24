@@ -15,7 +15,7 @@
 	let shown = $state(false);
 	let generation = 0;
 
-	// A gombhoz legközelebb az első elem (Kártyák) kerül, felfelé nyílnak.
+	// A gombhoz legközelebb az első elem (Feladataim) kerül, felfelé nyílnak.
 	let ordered = $derived([...items].reverse());
 
 	const icons: Record<string, typeof House> = {

@@ -8,12 +8,12 @@
 	--font-sans: 'Inter', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
 	--font-display: 'Bricolage Grotesque', 'Inter', ui-sans-serif, system-ui, sans-serif;
 
-	/* Elsődleges márkaszín, egy helyen cserélhető */
-	--color-brand-50: #eef0ff;
-	--color-brand-100: #dfe3ff;
-	--color-brand-500: #4255ff;
-	--color-brand-600: #3649e0;
-	--color-brand-700: #2b3bb5;
+	/* Elsődleges márkaszín, Beállításokból felülírható */
+	--color-brand-50: #f2eee1;
+	--color-brand-100: #eae2cd;
+	--color-brand-500: #966f03;
+	--color-brand-600: #846203;
+	--color-brand-700: #664b02;
 
 	/* Semleges szöveg */
 	--color-ink-900: #282e3e;

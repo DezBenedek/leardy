@@ -43,6 +43,8 @@ export interface AppSettings {
 	quickQuizCount: number;
 	/** Betűtípus: rendszer (telefon alapja), modern, könyvszerű vagy Excalifont. */
 	fontFamily: FontFamilyChoice;
+	/** Márkaszín alapja hex formában, például #966f03. */
+	brandColor: string;
 	/** Mozgás csökkentése: kikapcsolja az animációkat. */
 	reduceMotion: boolean;
 	/** Kompakt lista: sűrűbb kártya- és leckelista. */
@@ -72,6 +74,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
 	autoAudio: false,
 	quickQuizCount: 10,
 	fontFamily: 'system',
+	brandColor: '#966f03',
 	reduceMotion: false,
 	compactList: false,
 	openAllLessonSections: false,
@@ -113,6 +116,27 @@ function clampReaderFontScale(v: unknown): number {
 	return Math.min(1.5, Math.max(0.85, n));
 }
 
+export const BRAND_COLOR_PRESETS = [
+	'#4255ff',
+	'#96c800',
+	'#45c463',
+	'#fcc50f',
+	'#ab860e',
+	'#c79e57',
+	'#966f03'
+] as const;
+
+export function normalizeBrandColor(v: unknown): string {
+	if (typeof v !== 'string') return DEFAULT_SETTINGS.brandColor;
+	let hex = v.trim().toLowerCase();
+	if (!hex.startsWith('#')) hex = `#${hex}`;
+	if (/^#[0-9a-f]{6}$/.test(hex)) return hex;
+	if (/^#[0-9a-f]{3}$/.test(hex)) {
+		return `#${hex[1]}${hex[1]}${hex[2]}${hex[2]}${hex[3]}${hex[3]}`;
+	}
+	return DEFAULT_SETTINGS.brandColor;
+}
+
 function clampIdList(v: unknown): string[] {
 	if (!Array.isArray(v)) return [];
 	const ids = v.filter((x) => typeof x === 'string' && (x as string).trim() !== '') as string[];
@@ -138,6 +162,7 @@ export function loadSettings(): AppSettings {
 			autoAudio: parsed.autoAudio ?? DEFAULT_SETTINGS.autoAudio,
 			quickQuizCount: clampCount(parsed.quickQuizCount),
 			fontFamily: clampFontFamily(parsed.fontFamily),
+			brandColor: normalizeBrandColor(parsed.brandColor),
 			reduceMotion: parsed.reduceMotion ?? DEFAULT_SETTINGS.reduceMotion,
 			compactList: parsed.compactList ?? DEFAULT_SETTINGS.compactList,
 			openAllLessonSections: parsed.openAllLessonSections === true,
