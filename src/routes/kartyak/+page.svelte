@@ -6,8 +6,8 @@
 	import {
 		Folder,
 		FolderOpen,
-		Plus,
-		SlidersHorizontal
+		Funnel,
+		Plus
 	} from '@lucide/svelte';
 	import type { LevelNode, Package, Subject } from '$lib/curriculum/curriculum';
 	import { loadDeckOpened, normHu } from '$lib/deck/deck-history';
@@ -15,7 +15,6 @@
 	import { loadScope, saveScope } from '$lib/platform/scope';
 	import { toast } from '$lib/state/toast.svelte';
 	import IconButton from '$lib/ui/IconButton.svelte';
-	import Chip from '$lib/ui/Chip.svelte';
 	import SearchInput from '$lib/ui/SearchInput.svelte';
 	import AddSheet from './AddSheet.svelte';
 	import CollectionsSheet from './CollectionsSheet.svelte';
@@ -101,7 +100,6 @@
 		...personalQuizzes.map((q) => quizToFeladatItem(q, subjectId)),
 		...mindmaps.map((m) => mindmapToFeladatItem(m, subjectId))
 	]);
-	let availableKindCount = $derived(new Set(allItems.map((item) => item.kind)).size);
 	let kindFilter = $state<'all' | FeladatKind>('all');
 
 	let allItemKeys = $derived(new Set(allItems.map((i) => i.key)));
@@ -171,7 +169,11 @@
 
 	/** Aktív szűrők száma a szűrőgomb jelvényéhez. */
 	let activeFilterCount = $derived(
-		(subjectId ? 1 : 0) + (levelId ? 1 : 0) + (origin !== 'all' ? 1 : 0) + (sortId !== 'recent' ? 1 : 0)
+		(subjectId ? 1 : 0) +
+			(levelId ? 1 : 0) +
+			(kindFilter !== 'all' ? 1 : 0) +
+			(origin !== 'all' ? 1 : 0) +
+			(sortId !== 'recent' ? 1 : 0)
 	);
 
 	/** Elemszám tantárgyanként és tananyagonként a szűrő-drawer felirataihoz. */
@@ -559,7 +561,7 @@
 				disabled={searchFocus}
 				onclick={() => (filterOpen = true)}
 			>
-				<SlidersHorizontal size={22} />
+				<Funnel size={21} />
 			</IconButton>
 		</div>
 		{#if activeFilterCount > 0}
@@ -588,16 +590,6 @@
 		</div>
 	</div>
 </div>
-
-{#if availableKindCount > 1}
-	<div class="no-scrollbar mt-3 flex gap-1.5 overflow-x-auto pb-0.5" role="group" aria-label="Típus szűrő">
-		{#each [{ id: 'all', label: 'Mind' }, { id: 'cards', label: 'Kártya' }, { id: 'quiz', label: 'Kvíz' }, { id: 'mindmap', label: 'Térkép' }] as t (t.id)}
-			<Chip selected={kindFilter === t.id} onclick={() => (kindFilter = t.id as typeof kindFilter)}>
-				{t.label}
-			</Chip>
-		{/each}
-	</div>
-{/if}
 
 <LibraryList
 	loading={loading}
@@ -659,10 +651,12 @@
 	{filterLevelTitle}
 	{filterSortTitle}
 	{activeFilterCount}
+	{kindFilter}
 	{origin}
 	onPickSubject={() => (fPicker = 'subject')}
 	onPickLevel={() => (fPicker = 'level')}
 	onPickSort={() => (fPicker = 'sort')}
+	onKindFilter={(v) => (kindFilter = v)}
 	onOrigin={(v) => (origin = v)}
 	onReset={resetFilters}
 />

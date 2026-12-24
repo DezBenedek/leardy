@@ -4,6 +4,8 @@
 	import Sheet from '$lib/ui/Sheet.svelte';
 	import { pickRowBtn } from './library-ui';
 
+	import type { FeladatKind } from './library-items';
+
 	interface Props {
 		open: boolean;
 		onClose: () => void;
@@ -12,10 +14,12 @@
 		filterLevelTitle: string;
 		filterSortTitle: string;
 		activeFilterCount: number;
+		kindFilter: 'all' | FeladatKind;
 		origin: 'all' | 'mine' | 'saved';
 		onPickSubject: () => void;
 		onPickLevel: () => void;
 		onPickSort: () => void;
+		onKindFilter: (v: 'all' | FeladatKind) => void;
 		onOrigin: (v: 'all' | 'mine' | 'saved') => void;
 		onReset: () => void;
 	}
@@ -28,10 +32,12 @@
 		filterLevelTitle,
 		filterSortTitle,
 		activeFilterCount,
+		kindFilter,
 		origin,
 		onPickSubject,
 		onPickLevel,
 		onPickSort,
+		onKindFilter,
 		onOrigin,
 		onReset
 	}: Props = $props();
@@ -76,6 +82,30 @@
 			</span>
 			<ChevronDown size={16} class="shrink-0 text-stone-300 dark:text-stone-600" aria-hidden="true" />
 		</button>
+	</div>
+
+	<p class="mt-4 text-[11px] font-extrabold tracking-wider text-stone-400 uppercase dark:text-stone-500">Típus</p>
+	<div
+		role="group"
+		aria-label="Típus szűrő"
+		class="mt-1 grid grid-cols-4 gap-1 rounded-2xl bg-stone-100 p-1 dark:bg-white/10"
+	>
+		{#each [{ id: 'all', label: 'Mind' }, { id: 'cards', label: 'Kártya' }, { id: 'quiz', label: 'Kvíz' }, { id: 'mindmap', label: 'Térkép' }] as t (t.id)}
+			{@const selected = kindFilter === t.id}
+			<button
+				type="button"
+				aria-pressed={selected}
+				onclick={() => onKindFilter(t.id as typeof kindFilter)}
+				class={[
+					'rounded-xl px-1.5 py-2 text-[13px] leading-none transition active:scale-[0.97]',
+					selected
+						? 'bg-white font-extrabold text-ink-900 shadow-sm dark:bg-stone-800 dark:text-white dark:shadow-black/40'
+						: 'font-semibold text-stone-500 hover:text-ink-900 dark:text-stone-400 dark:hover:text-white'
+				]}
+			>
+				{t.label}
+			</button>
+		{/each}
 	</div>
 
 	<p class="mt-4 text-[11px] font-extrabold tracking-wider text-stone-400 uppercase dark:text-stone-500">Forrás</p>
