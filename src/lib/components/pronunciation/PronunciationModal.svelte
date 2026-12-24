@@ -552,9 +552,9 @@
 		onClose={close}
 		canClose={() => canClose}
 	>
-		<div class="flex h-[min(520px,68dvh)] flex-col">
+		<div class="relative flex h-[min(440px,60dvh)] flex-col">
 			<div class="flex min-h-0 flex-1 flex-col overflow-y-auto text-center" aria-live="polite">
-				<div class="m-auto w-full">
+				<div class="m-auto w-full pb-36">
 					{#if result && segmentDetails.length > 0}
 						<p class="font-display flex flex-wrap items-baseline justify-center text-[32px] leading-tight font-extrabold tracking-tight sm:text-[36px]">
 							{#each segmentDetails as seg (`${seg.index}-${seg.text}`)}
@@ -756,7 +756,9 @@
 				</div>
 			</div>
 
-			<div class="flex shrink-0 flex-col items-center pt-3">
+			<div class="pointer-events-none absolute inset-x-0 bottom-0">
+				<div aria-hidden="true" class="h-12 bg-gradient-to-b from-transparent to-white dark:to-stone-900"></div>
+				<div class="pointer-events-auto flex flex-col items-center bg-white pb-1 dark:bg-stone-900">
 				{#if recording}
 					<div class="mb-2 flex h-5 items-center gap-2">
 						<div class="flex h-4 items-center gap-0.5" aria-hidden="true">
@@ -808,6 +810,7 @@
 						Kezdés
 					{/if}
 				</span>
+				</div>
 			</div>
 		</div>
 	</Drawer>
