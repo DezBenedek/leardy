@@ -1,6 +1,6 @@
 {
 	"name": "leardy",
-	"version": "1.1.0-beta",
+	"version": "1.2.0-beta",
 	"private": true,
 	"packageManager": "pnpm@11.9.0",
 	"scripts": {

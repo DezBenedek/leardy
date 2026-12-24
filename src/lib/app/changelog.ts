@@ -26,6 +26,28 @@ export interface ChangeEntry {
 
 export const CHANGES: ChangeEntry[] = [
 	{
+		version: '1.2.0-beta',
+		title: 'Kiejtésgyakorló a szavaknál',
+		items: [
+			{
+				title: 'Kiejtés gyakorlása szóra koppintva',
+				desc: 'Angol, német és olasz szavaknál a szóra koppintva megnyílik a kiejtésgyakorló: hallgasd meg a mintát, mondd utána, és a hangok színe mutatja, melyik sikerült jól. Egy betűre koppintva részletes tippet kapsz róla.'
+			},
+			{
+				title: 'Hangsúlycsík a szó alatt',
+				desc: 'Sárga csík jelzi, hová esik a hangsúly, zöldre vált helyes ejtésnél, piros pedig oda kerül, ahol elcsúszott. A több szavas kifejezéseket is szavanként kezeli.'
+			},
+			{
+				title: 'Új felolvasóhangok',
+				desc: 'Magyar, angol, német és olasz Piper hangok közül választhatsz a Beállítások alatt, letölthető modellekkel és azonnali mintalejátszással, letöltés közben folyamatjelzéssel.'
+			},
+			{
+				title: 'Letisztultabb gyakorlófelületek',
+				desc: 'A kvízindítás most egyetlen gomb, a tárhelykimutatás az AI-modelleket is külön sorban mutatja, a felesleges gombok pedig kikerültek a gyakorlófelületekről.'
+			}
+		]
+	},
+	{
 		version: '1.1.0-beta',
 		title: 'Élő dolgozat a tanteremben',
 		items: [
