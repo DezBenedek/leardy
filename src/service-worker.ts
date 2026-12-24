@@ -49,7 +49,18 @@ self.addEventListener('install', (event) => {
 			const cache = await caches.open(CACHE);
 			const urls = (manifest ?? []).map((entry) => entry.url);
 			// Mobilon ne induljon egyszerre az összes alkalmazásfájl letöltése.
-			for (let i = 0; i < Math.max(urls.length, 1); i += 6) await cache.addAll(urls.slice(i, i + 6));
+			// Egyetlen hibás fájl se dobja el az egész frissítést: egyesével próbáljuk, kihagyva a sikertelent.
+			for (let i = 0; i < Math.max(urls.length, 1); i += 6) {
+				await Promise.all(
+					urls.slice(i, i + 6).map(async (url) => {
+						try {
+							await cache.add(url);
+						} catch {
+							// a hiányzó fájl a következő navigációnál a hálózatról is betölthető
+						}
+					})
+				);
+			}
 			await self.skipWaiting();
 		} catch (error) {
 			// Félkész kiadás nem foglalhatja el a működő előző kiadás helyét.
