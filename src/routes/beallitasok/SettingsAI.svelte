@@ -22,6 +22,7 @@
 		PHONEME_CORE_SIZE_MB,
 		PHONEME_LANGUAGES,
 		clearAllPhonemeCache,
+		downloadPhonemeCore,
 		ensurePhonemeLanguage,
 		getPhonemeCacheStatus,
 		removePhonemeLanguage,
@@ -40,9 +41,15 @@
 		coreCached: false,
 		languages: { en: false, de: false, it: false }
 	});
-	let downloadingPhoneme = $state<SupportedVoiceLang | null>(null);
+	let downloadingPhoneme = $state<SupportedVoiceLang | 'core' | null>(null);
 	let phonemeProgress = $state<LoadProgress | null>(null);
+	let coreDownloadPct = $state<number | null>(null);
 	let removingPhoneme = $state<SupportedVoiceLang | 'all' | null>(null);
+
+	function stopSamplePlayback() {
+		stopPiperPlayback();
+		playingSampleId = null;
+	}
 
 	function genderOf(lang: SupportedVoiceLang): VoiceGender {
 		if (lang === 'de') return settings.aiVoiceDe;
@@ -51,6 +58,8 @@
 	}
 
 	function setGender(lang: SupportedVoiceLang, gender: VoiceGender) {
+		if (genderOf(lang) === gender) return;
+		stopSamplePlayback();
 		if (lang === 'de') settings.aiVoiceDe = gender;
 		else if (lang === 'it') settings.aiVoiceIt = gender;
 		else settings.aiVoiceEn = gender;
@@ -70,16 +79,16 @@
 	$effect(() => {
 		void refreshAll();
 		return () => {
-			stopPiperPlayback();
+			stopSamplePlayback();
 		};
 	});
 
 	async function playSample(voiceId: VoiceId, sampleUrl: string) {
 		if (playingSampleId === voiceId) {
-			stopPiperPlayback();
-			playingSampleId = null;
+			stopSamplePlayback();
 			return;
 		}
+		stopSamplePlayback();
 		playingSampleId = voiceId;
 		try {
 			await playVoiceSample(sampleUrl);
@@ -147,8 +156,38 @@
 		}
 	}
 
+	async function downloadCore() {
+		if (downloadingPhoneme || removingPhoneme) return;
+		downloadingPhoneme = 'core';
+		coreDownloadPct = 0;
+		let lastAt = 0;
+		let lastPct = -1;
+		try {
+			await downloadPhonemeCore((fraction) => {
+				const now = performance.now();
+				const pct = Math.round(fraction * 100);
+				if (pct === 100 || (now - lastAt >= 120 && pct !== lastPct)) {
+					lastAt = now;
+					lastPct = pct;
+					coreDownloadPct = pct;
+				}
+			});
+			await refreshAll();
+			toast.success('Alapmodell letöltve.');
+		} catch (e) {
+			toast.error(
+				'Nem sikerült letölteni az alapmodellt',
+				e instanceof Error ? e.message : 'Ellenőrizd az internetkapcsolatot!'
+			);
+		} finally {
+			downloadingPhoneme = null;
+			coreDownloadPct = null;
+		}
+	}
+
 	async function downloadPhoneme(lang: SupportedVoiceLang) {
 		if (downloadingPhoneme || removingPhoneme) return;
+		const willFetchCore = !phonemeStatus.coreCached;
 		downloadingPhoneme = lang;
 		lastPhonemeAt = 0;
 		lastPhonemePct = -1;
@@ -162,9 +201,14 @@
 			fraction: 0.02
 		};
 		try {
+			// A phoneme-engine a nyelv betöltésekor az alapmodellt is letölti és gyorsítótárazza, ha még hiányzik.
 			await ensurePhonemeLanguage(lang, updatePhonemeProgress);
 			await refreshAll();
-			toast.success('Fonéma analizáló modell letöltve.');
+			toast.success(
+				willFetchCore
+					? 'Alapmodell és nyelvi modell letöltve.'
+					: 'Fonéma analizáló modell letöltve.'
+			);
 		} catch (e) {
 			toast.error(
 				'Nem sikerült letölteni a modellt',
@@ -350,34 +394,65 @@
 		</div>
 
 		<div class="divide-y divide-stone-100 rounded-2xl border border-stone-200 bg-white dark:divide-white/10 dark:border-white/10 dark:bg-stone-900">
-			<div class="flex items-center justify-between gap-2 px-3.5 py-2.5">
-				<div class="min-w-0">
-					<span class="block text-[13px] font-extrabold text-ink-900 dark:text-white">
-						Alapmodell
-					</span>
-					<span class="block text-[11px] font-medium text-stone-400 dark:text-stone-500">
-						{#if phonemeStatus.coreCached}
-							Letöltve a böngészőbe
-						{:else}
-							~{PHONEME_CORE_SIZE_MB} MB (egyszeri letöltés az első nyelvvel)
-						{/if}
-					</span>
+			<div class="px-3.5 py-2.5">
+				<div class="flex items-center justify-between gap-2">
+					<div class="min-w-0">
+						<span class="block text-[13px] font-extrabold text-ink-900 dark:text-white">
+							Alapmodell
+						</span>
+						<span class="block text-[11px] font-medium text-stone-400 dark:text-stone-500">
+							{#if phonemeStatus.coreCached}
+								Letöltve a böngészőbe
+							{:else}
+								~{PHONEME_CORE_SIZE_MB} MB (egyszeri letöltés)
+							{/if}
+						</span>
+					</div>
+
+					{#if phonemeStatus.coreCached}
+						<button
+							type="button"
+							disabled={downloadingPhoneme !== null || removingPhoneme !== null}
+							onclick={() => void deleteAllPhoneme()}
+							class="inline-flex h-8 shrink-0 items-center gap-1 rounded-xl px-2.5 text-[12px] font-bold text-stone-500 transition hover:bg-red-50 hover:text-red-600 disabled:opacity-40 dark:text-stone-400 dark:hover:bg-red-500/15 dark:hover:text-red-400"
+						>
+							<Trash2 size={14} aria-hidden="true" />
+							<span>Összes törlése</span>
+						</button>
+					{:else}
+						<button
+							type="button"
+							disabled={downloadingPhoneme !== null || removingPhoneme !== null}
+							onclick={() => void downloadCore()}
+							class="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-xl bg-stone-100 px-3 text-[12px] font-bold text-ink-900 transition hover:bg-stone-200 active:scale-[0.97] disabled:opacity-40 dark:bg-white/10 dark:text-white dark:hover:bg-white/15"
+						>
+							{#if downloadingPhoneme === 'core'}
+								<LoaderCircle size={14} class="animate-spin" aria-hidden="true" />
+								<span class="tabular-nums">{coreDownloadPct ?? 0}%</span>
+							{:else if downloadingPhoneme !== null}
+								<LoaderCircle size={14} class="animate-spin" aria-hidden="true" />
+								<span>Töltés…</span>
+							{:else}
+								<Download size={14} aria-hidden="true" />
+								<span>Letöltés</span>
+							{/if}
+						</button>
+					{/if}
 				</div>
 
-				{#if phonemeStatus.coreCached}
-					<button
-						type="button"
-						disabled={downloadingPhoneme !== null || removingPhoneme !== null}
-						onclick={() => void deleteAllPhoneme()}
-						class="inline-flex h-8 shrink-0 items-center gap-1 rounded-xl px-2.5 text-[12px] font-bold text-stone-500 transition hover:bg-red-50 hover:text-red-600 disabled:opacity-40 dark:text-stone-400 dark:hover:bg-red-500/15 dark:hover:text-red-400"
-					>
-						<Trash2 size={14} aria-hidden="true" />
-						<span>Összes törlése</span>
-					</button>
-				{:else}
-					<span class="shrink-0 text-[11px] font-bold text-stone-400 tabular-nums dark:text-stone-500">
-						~{PHONEME_CORE_SIZE_MB} MB
-					</span>
+				{#if downloadingPhoneme === 'core' && coreDownloadPct !== null}
+					<div class="mt-2">
+						<div class="flex items-center justify-between text-[11px] font-semibold text-stone-500 dark:text-stone-400">
+							<span>Alapmodell letöltése…</span>
+							<span class="tabular-nums">{coreDownloadPct}%</span>
+						</div>
+						<div class="mt-1 h-1.5 overflow-hidden rounded-full bg-stone-100 dark:bg-white/10">
+							<div
+								class="h-full rounded-full bg-brand-500 transition-all duration-150"
+								style:width={`${coreDownloadPct}%`}
+							></div>
+						</div>
+					</div>
 				{/if}
 			</div>
 
@@ -435,7 +510,11 @@
 					{#if isDownloading && phonemeProgress && pct !== null}
 						<div class="mt-2">
 							<div class="flex items-center justify-between text-[11px] font-semibold text-stone-500 dark:text-stone-400">
-								<span class="truncate pr-2">{phaseLabel(phonemeProgress.phase)}</span>
+								<span class="truncate pr-2">
+									{!phonemeStatus.coreCached && phonemeProgress.phase === 'downloading'
+										? 'Alapmodell + nyelv letöltése…'
+										: phaseLabel(phonemeProgress.phase)}
+								</span>
 								<span class="tabular-nums">{pct}%</span>
 							</div>
 							<div class="mt-1 h-1.5 overflow-hidden rounded-full bg-stone-100 dark:bg-white/10">

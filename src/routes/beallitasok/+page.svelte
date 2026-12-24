@@ -17,6 +17,7 @@
 	import WhatsNew from '$lib/components/WhatsNew.svelte';
 	import { auth } from '$lib/state/auth.svelte';
 	import { loadSettings, saveSettings, type AppSettings } from '$lib/state/settings';
+	import { stopPiperPlayback } from '$lib/pronunciation/piper-tts';
 	import { applyDisplaySettings } from '$lib/state/display';
 	import { toast } from '$lib/state/toast.svelte';
 	import { pushState, subscribePush, type PushState } from '$lib/platform/push-client';
@@ -433,7 +434,15 @@
 </div>
 
 <!-- Drawer a kiválasztott opcióval -->
-<Drawer open={sheet !== null} label={sheet ? sheetTitles[sheet] : ''} title={sheet ? sheetTitles[sheet] : ''} onClose={() => (sheet = null)}>
+<Drawer
+	open={sheet !== null}
+	label={sheet ? sheetTitles[sheet] : ''}
+	title={sheet ? sheetTitles[sheet] : ''}
+	onClose={() => {
+		if (sheet === 'ai') stopPiperPlayback();
+		sheet = null;
+	}}
+>
 		{#if sheet === 'account'}
 			<SettingsAccount
 				{user}

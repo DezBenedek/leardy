@@ -46,6 +46,16 @@ function resetSharedCoach(): void {
 	loadedLangs.clear();
 }
 
+const PHONEME_CORE_FILES = [
+	'meta/contrast_meta.json',
+	'feedback_hu.json',
+	'starter_words.json',
+	'wasm/pronunciada-wasm-main.js',
+	'wasm/pronunciada-wasm-main.wasm',
+	'ort/ort-wasm-simd-threaded.wasm',
+	'models/model.q4.scoring.onnx'
+] as const;
+
 export async function getPhonemeCacheStatus(): Promise<PhonemeCacheStatus> {
 	const empty: PhonemeCacheStatus = {
 		coreCached: false,
@@ -56,9 +66,10 @@ export async function getPhonemeCacheStatus(): Promise<PhonemeCacheStatus> {
 		const cache = await caches.open(PHONEME_CACHE_NAME);
 		const base = absoluteAssetBaseUrl();
 		const lexFile = (l: 'en' | 'de' | 'it') => `${base}/lex/${l}.tsv.gz`;
-		const [modelHit, wasmHit, enHit, deHit, itHit, enLex, deLex, itLex] = await Promise.all([
+		const [modelHit, wasmHit, ortHit, enHit, deHit, itHit, enLex, deLex, itLex] = await Promise.all([
 			cache.match(`${base}/models/model.q4.scoring.onnx`),
 			cache.match(`${base}/wasm/pronunciada-wasm-main.wasm`),
+			cache.match(`${base}/ort/ort-wasm-simd-threaded.wasm`),
 			cache.match(`${base}/models/pronunciada-en.bin`),
 			cache.match(`${base}/models/pronunciada-de.bin`),
 			cache.match(`${base}/models/pronunciada-it.bin`),
@@ -67,7 +78,7 @@ export async function getPhonemeCacheStatus(): Promise<PhonemeCacheStatus> {
 			cache.match(lexFile('it'))
 		]);
 		return {
-			coreCached: Boolean(modelHit && wasmHit),
+			coreCached: Boolean(modelHit && wasmHit && ortHit),
 			languages: {
 				en: Boolean(enHit && enLex),
 				de: Boolean(deHit && deLex),
@@ -77,6 +88,60 @@ export async function getPhonemeCacheStatus(): Promise<PhonemeCacheStatus> {
 	} catch {
 		return empty;
 	}
+}
+
+/** Az összes közös alapmodell-fájl letöltése a Cache Storage-ba (nyelv letöltése nélkül). */
+export async function downloadPhonemeCore(onProgress?: (fraction: number) => void): Promise<void> {
+	if (!browser || typeof caches === 'undefined') {
+		throw new Error('A böngésző nem támogatja a helyi gyorsítótárat.');
+	}
+	const cache = await caches.open(PHONEME_CACHE_NAME);
+	const base = absoluteAssetBaseUrl();
+	// Közelítő összméret (bájt), hogy a folyamatsáv egyenletesen haladjon a fájlok között.
+	const estTotal = 80_475_000;
+	let completedBytes = 0;
+
+	for (const rel of PHONEME_CORE_FILES) {
+		const url = `${base}/${rel}`;
+		const hit = await cache.match(url);
+		if (hit) {
+			const buf = await hit.arrayBuffer();
+			completedBytes += buf.byteLength;
+			onProgress?.(Math.min(0.99, completedBytes / estTotal));
+			continue;
+		}
+		const resp = await fetch(url, { mode: 'cors', credentials: 'omit' });
+		if (!resp.ok) {
+			throw new Error(`Nem sikerült letölteni: ${rel} (HTTP ${resp.status})`);
+		}
+		if (!resp.body) {
+			const buf = new Uint8Array(await resp.arrayBuffer());
+			await cache.put(url, new Response(buf.slice()));
+			completedBytes += buf.byteLength;
+			onProgress?.(Math.min(0.99, completedBytes / estTotal));
+			continue;
+		}
+		const reader = resp.body.getReader();
+		const chunks: Uint8Array[] = [];
+		let got = 0;
+		for (;;) {
+			const { done, value } = await reader.read();
+			if (done) break;
+			chunks.push(value);
+			got += value.byteLength;
+			onProgress?.(Math.min(0.99, (completedBytes + got) / estTotal));
+		}
+		const merged = new Uint8Array(got);
+		let offset = 0;
+		for (const c of chunks) {
+			merged.set(c, offset);
+			offset += c.byteLength;
+		}
+		await cache.put(url, new Response(merged.slice()));
+		completedBytes += got;
+		onProgress?.(Math.min(0.99, completedBytes / estTotal));
+	}
+	onProgress?.(1);
 }
 
 export async function removePhonemeLanguage(lang: 'en' | 'de' | 'it'): Promise<void> {
