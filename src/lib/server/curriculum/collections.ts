@@ -13,7 +13,11 @@ export const MAX_COLLECTION_TITLE_LEN = 60;
 
 export function isValidItemKey(key: string): boolean {
 	return key.length > 0 && key.length <= 200 && (
-		key.startsWith('deck:') || key.startsWith('pack:') || key.startsWith('cards:')
+		key.startsWith('deck:') ||
+		key.startsWith('pack:') ||
+		key.startsWith('cards:') ||
+		key.startsWith('pquiz:') ||
+		key.startsWith('mindmap:')
 	);
 }
 
