@@ -34,6 +34,14 @@
 				<span>Értesítési jelzők</span>
 				<span class="font-bold text-ink-900 tabular-nums dark:text-white">{fmtBytes(storageInfo.seen)}</span>
 			</li>
+			<li class="flex items-center justify-between gap-2">
+				<span>AI felolvasó hangok</span>
+				<span class="font-bold text-ink-900 tabular-nums dark:text-white">{fmtBytes(storageInfo.aiVoices)}</span>
+			</li>
+			<li class="flex items-center justify-between gap-2">
+				<span>AI fonéma modellek</span>
+				<span class="font-bold text-ink-900 tabular-nums dark:text-white">{fmtBytes(storageInfo.aiPhoneme)}</span>
+			</li>
 		</ul>
 		<p class="mt-2 text-[12px] leading-relaxed text-stone-400 dark:text-stone-500">
 			A beállításaid megmaradnak.

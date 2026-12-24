@@ -134,8 +134,8 @@
 		saveSettings($state.snapshot(settings));
 	}
 
-	function updateStorageInfo() {
-		storageInfo = computeStorageInfo();
+	async function updateStorageInfo() {
+		storageInfo = await computeStorageInfo();
 	}
 
 	function unmuteClassroom(id: string) {
@@ -151,7 +151,7 @@
 		storageBusy = true;
 		try {
 			clearOfflineLibraryStorage();
-			updateStorageInfo();
+			await updateStorageInfo();
 			toast.success('Offline tárhely ürítve', 'Legközelebb hálózatból töltünk.');
 		} catch {
 			toast.error('Nem sikerült üríteni');
@@ -164,8 +164,8 @@
 		if (storageBusy) return;
 		storageBusy = true;
 		try {
-			clearAllCacheStorage();
-			updateStorageInfo();
+			await clearAllCacheStorage();
+			await updateStorageInfo();
 			toast.success('Gyorstár ürítve', 'A beállításaid megmaradtak.');
 		} catch {
 			toast.error('Nem sikerült üríteni');
@@ -304,7 +304,12 @@
 	});
 
 	$effect(() => {
-		if (sheet === 'storage') updateStorageInfo();
+		if (sheet === 'storage') void updateStorageInfo();
+	});
+
+	// A fejlécbeli összesítés már megnyitás előtt is a valós, az AI-modelleket is tartalmazó méretet mutassa.
+	$effect(() => {
+		void updateStorageInfo();
 	});
 
 	$effect(() => {

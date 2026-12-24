@@ -3,6 +3,7 @@ import type { Progress, VoiceId } from '@mintplex-labs/piper-tts-web';
 import { loadSettings } from '$lib/state/settings';
 import { toast } from '$lib/state/toast.svelte';
 import {
+	PIPER_LANGUAGE_GROUPS,
 	getVoiceSpec,
 	speechLangForVoiceLang,
 	voiceLangForSpeechLang,
@@ -263,35 +264,191 @@ export async function speakWithPiper(
 	}
 }
 
-export async function downloadPiperVoice(
-	voiceId: VoiceId,
-	onProgress?: (fraction: number) => void
-): Promise<void> {
-	if (!browser) return;
-	const { download } = await import('@mintplex-labs/piper-tts-web');
-	const throttled = makeThrottledProgress(onProgress);
-	await download(voiceId, throttled);
+interface OpfsFileInfo {
+	name: string;
+	size: number;
 }
 
-export async function listStoredPiperVoices(): Promise<VoiceId[]> {
-	if (!browser) return [];
+function piperDirectory(): Promise<FileSystemDirectoryHandle> | null {
+	if (!browser || typeof navigator === 'undefined' || typeof navigator.storage?.getDirectory !== 'function') {
+		return null;
+	}
+	return navigator.storage.getDirectory();
+}
+
+/** A Piper OPFS mappa („piper”) fájljai mérettel; a könyvtár saját listázása megbízhatóbb, mint a csomag stored() függvénye. */
+async function listPiperOpfsFiles(): Promise<OpfsFileInfo[]> {
+	const rootPromise = piperDirectory();
+	if (!rootPromise) return [];
 	try {
-		const { stored } = await import('@mintplex-labs/piper-tts-web');
-		return await stored();
+		const root = await rootPromise;
+		const dir = await root.getDirectoryHandle('piper', { create: false });
+		const valuesFn = (dir as FileSystemDirectoryHandle & { values?: unknown }).values;
+		if (typeof valuesFn === 'function') {
+			const files: OpfsFileInfo[] = [];
+			const iterable = (dir as unknown as { values(): AsyncIterableIterator<FileSystemHandle> }).values();
+			for await (const handle of iterable) {
+				if (handle.kind !== 'file') continue;
+				const file = await (handle as FileSystemFileHandle).getFile();
+				files.push({ name: handle.name, size: file.size });
+			}
+			return files;
+		}
+		// Régi böngészőkben az ismert hangok fájljait kérjük le egyenként.
+		const files: OpfsFileInfo[] = [];
+		for (const group of PIPER_LANGUAGE_GROUPS) {
+			for (const spec of Object.values(group.voices)) {
+				for (const suffix of ['.onnx', '.onnx.json'] as const) {
+					try {
+						const fileHandle = await dir.getFileHandle(`${spec.id}${suffix}`);
+						const file = await fileHandle.getFile();
+						files.push({ name: `${spec.id}${suffix}`, size: file.size });
+					} catch {
+						// ez a fájl még nincs letöltve
+					}
+				}
+			}
+		}
+		return files;
 	} catch {
 		return [];
 	}
 }
 
-export async function removePiperVoice(voiceId: VoiceId): Promise<void> {
+/** A letöltött Piper hangmodellek összes mérete bájtban (OPFS). */
+export async function getStoredPiperVoiceBytes(): Promise<number> {
+	const files = await listPiperOpfsFiles();
+	return files
+		.filter((f) => f.name.endsWith('.onnx') || f.name.endsWith('.onnx.json'))
+		.reduce((sum, f) => sum + f.size, 0);
+}
+
+/** Az összes letöltött Piper hang törlése az OPFS-ből. */
+export async function clearStoredPiperVoices(): Promise<void> {
+	activeSession = null;
+	for (const [k, url] of blobUrlCache.entries()) {
+		URL.revokeObjectURL(url);
+		blobUrlCache.delete(k);
+	}
+	const rootPromise = piperDirectory();
+	if (!rootPromise) return;
+	try {
+		const root = await rootPromise;
+		await root.removeEntry('piper', { recursive: true });
+	} catch {
+		// nincs „piper” mappa, vagy a böngésző nem engedte a törlést
+	}
+}
+
+export async function downloadPiperVoice(
+	voiceId: VoiceId,
+	onProgress?: (fraction: number) => void
+): Promise<void> {
 	if (!browser) return;
-	const { remove } = await import('@mintplex-labs/piper-tts-web');
+	const rootPromise = piperDirectory();
+	if (!rootPromise) {
+		throw new Error('Ez a böngésző nem támogatja a hangok helyi mentését.');
+	}
+	const { HF_BASE, PATH_MAP } = await import('@mintplex-labs/piper-tts-web');
+	const path = PATH_MAP[voiceId];
+	if (!path) throw new Error('Ismeretlen Piper hangmodell.');
+	const throttled = makeThrottledProgress(onProgress);
+	const root = await rootPromise;
+	const dir = await root.getDirectoryHandle('piper', { create: true });
+
+	// A csomag download() függvénye nem várja meg az OPFS-be írást, ezért itt magunk írjuk a fájlokat, és csak a kész írás után térünk vissza.
+	const fetchAndStore = async (url: string, reportProgress: boolean) => {
+		const res = await fetch(url);
+		if (!res.ok) throw new Error(`Nem sikerült letölteni a modellt (HTTP ${res.status}).`);
+		const total = Number(res.headers.get('content-length') ?? 0);
+		const fileName = url.split('/').at(-1) ?? '';
+		const fileHandle = await dir.getFileHandle(fileName, { create: true });
+		const writable = await fileHandle.createWritable();
+		try {
+			if (res.body) {
+				const reader = res.body.getReader();
+				let loaded = 0;
+				for (;;) {
+					const { done, value } = await reader.read();
+					if (done) break;
+					loaded += value.byteLength;
+					await writable.write(value);
+					if (reportProgress) throttled?.({ url, total, loaded });
+				}
+			} else {
+				const buffer = await res.arrayBuffer();
+				await writable.write(new Uint8Array(buffer));
+				if (reportProgress) throttled?.({ url, total: total || buffer.byteLength, loaded: buffer.byteLength });
+			}
+			await writable.close();
+		} catch (err) {
+			try {
+				await writable.abort();
+			} catch {
+				// már lezárva
+			}
+			throw err;
+		}
+	};
+
+	await Promise.all([
+		fetchAndStore(`${HF_BASE}/${path}`, true),
+		fetchAndStore(`${HF_BASE}/${path}.json`, false)
+	]);
+
+	const files = await listPiperOpfsFiles();
+	const storedFile = files.find((f) => f.name === `${voiceId}.onnx`);
+	if (!storedFile || storedFile.size === 0) {
+		throw new Error('A böngésző nem tudta elmenteni a hangot a helyi tárhelyre.');
+	}
+}
+
+export async function listStoredPiperVoices(): Promise<VoiceId[]> {
+	const files = await listPiperOpfsFiles();
+	const fromOpfs = files
+		.filter((f) => f.name.endsWith('.onnx') && f.size > 0)
+		.map((f) => f.name.slice(0, -'.onnx'.length)) as VoiceId[];
+	if (files.length > 0) return fromOpfs;
+	if (!browser) return [];
+	try {
+		const { stored } = await import('@mintplex-labs/piper-tts-web');
+		return await stored();
+	} catch {
+		return fromOpfs;
+	}
+}
+
+export async function removePiperVoice(voiceId: VoiceId): Promise<void> {
 	if (activeSession?.voiceId === voiceId) activeSession = null;
-	await remove(voiceId);
 	for (const [k, url] of blobUrlCache.entries()) {
 		if (k.startsWith(`${voiceId}|`)) {
 			URL.revokeObjectURL(url);
 			blobUrlCache.delete(k);
 		}
+	}
+	if (!browser) return;
+	// A csomag remove() függvénye sem várja meg a törlést, ezért itt magunk törlünk, és csak utána térünk vissza.
+	const rootPromise = piperDirectory();
+	if (rootPromise) {
+		try {
+			const root = await rootPromise;
+			const dir = await root.getDirectoryHandle('piper', { create: false });
+			for (const suffix of ['.onnx', '.onnx.json'] as const) {
+				try {
+					await dir.removeEntry(`${voiceId}${suffix}`);
+				} catch {
+					// ez a fájl nem létezik
+				}
+			}
+			return;
+		} catch {
+			// a csomag törlésére esünk vissza
+		}
+	}
+	try {
+		const { remove } = await import('@mintplex-labs/piper-tts-web');
+		await remove(voiceId);
+	} catch {
+		// OPFS nem érhető el
 	}
 }

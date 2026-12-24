@@ -64,29 +64,38 @@ export async function getPhonemeCacheStatus(): Promise<PhonemeCacheStatus> {
 	if (!browser || typeof caches === 'undefined') return empty;
 	try {
 		const cache = await caches.open(PHONEME_CACHE_NAME);
-		const base = absoluteAssetBaseUrl();
-		const lexFile = (l: 'en' | 'de' | 'it') => `${base}/lex/${l}.tsv.gz`;
-		const [modelHit, wasmHit, ortHit, enHit, deHit, itHit, enLex, deLex, itLex] = await Promise.all([
-			cache.match(`${base}/models/model.q4.scoring.onnx`),
-			cache.match(`${base}/wasm/pronunciada-wasm-main.wasm`),
-			cache.match(`${base}/ort/ort-wasm-simd-threaded.wasm`),
-			cache.match(`${base}/models/pronunciada-en.bin`),
-			cache.match(`${base}/models/pronunciada-de.bin`),
-			cache.match(`${base}/models/pronunciada-it.bin`),
-			cache.match(lexFile('en')),
-			cache.match(lexFile('de')),
-			cache.match(lexFile('it'))
-		]);
+		// Végződésre keresünk, így az alap-URL esetleges eltérése (relatív vagy CDN cím) sem töri meg a felismerést.
+		const urls = (await cache.keys()).map((request) => request.url);
+		const has = (relativePath: string) => urls.some((url) => url.endsWith(`/${relativePath}`));
 		return {
-			coreCached: Boolean(modelHit && wasmHit && ortHit),
+			coreCached:
+				has('models/model.q4.scoring.onnx') &&
+				has('wasm/pronunciada-wasm-main.wasm') &&
+				has('ort/ort-wasm-simd-threaded.wasm'),
 			languages: {
-				en: Boolean(enHit && enLex),
-				de: Boolean(deHit && deLex),
-				it: Boolean(itHit && itLex)
+				en: has('models/pronunciada-en.bin') && has('lex/en.tsv.gz'),
+				de: has('models/pronunciada-de.bin') && has('lex/de.tsv.gz'),
+				it: has('models/pronunciada-it.bin') && has('lex/it.tsv.gz')
 			}
 		};
 	} catch {
 		return empty;
+	}
+}
+
+/** A fonéma modellek összes mérete bájtban (Cache Storage). */
+export async function getPhonemeCacheBytes(): Promise<number> {
+	if (!browser || typeof caches === 'undefined') return 0;
+	try {
+		const cache = await caches.open(PHONEME_CACHE_NAME);
+		let total = 0;
+		for (const request of await cache.keys()) {
+			const response = await cache.match(request);
+			if (response) total += (await response.blob()).size;
+		}
+		return total;
+	} catch {
+		return 0;
 	}
 }
 
