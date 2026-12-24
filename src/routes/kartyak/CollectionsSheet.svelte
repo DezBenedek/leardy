@@ -119,9 +119,6 @@
 </script>
 
 <Sheet {open} label="Gyűjtemények" title="Gyűjtemények" {onClose}>
-	<p class="mt-1 text-[13px] text-stone-500 dark:text-stone-400">
-		Rendszerezd a feladataidat külön gyűjteményekbe, hogy semmi ne keveredjen össze.
-	</p>
 
 	<ul class="-mx-1 mt-3 space-y-0.5">
 		<li>
