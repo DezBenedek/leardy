@@ -552,8 +552,7 @@
 		onClose={close}
 		canClose={() => canClose}
 	>
-		<div class="flex flex-col items-center text-center" aria-live="polite">
-			<div class="w-full">
+		<div class="text-center" aria-live="polite">
 					{#if result && segmentDetails.length > 0}
 						<p class="font-display flex flex-wrap items-baseline justify-center text-[32px] leading-tight font-extrabold tracking-tight sm:text-[36px]">
 							{#each segmentDetails as seg (`${seg.index}-${seg.text}`)}
@@ -752,10 +751,9 @@
 							{/if}
 						</div>
 					{/if}
-				</div>
 			</div>
 
-			<div class="sticky bottom-0 -mx-5 -mb-5 mt-3 flex flex-col items-center border-t border-stone-100 bg-white px-5 pt-3 pb-5 dark:border-white/10 dark:bg-stone-900 sm:-mx-6 sm:-mb-6 sm:px-6 sm:pb-6">
+			<div class="mt-4 flex flex-col items-center border-t border-stone-100 pt-3 dark:border-white/10">
 				{#if recording}
 					<div class="mb-2 flex h-5 items-center gap-2">
 						<div class="flex h-4 items-center gap-0.5" aria-hidden="true">
