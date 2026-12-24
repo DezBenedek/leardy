@@ -160,6 +160,7 @@
 				sort: 0,
 				questions: quiz.questions.map((q) => ({
 					id: q.id,
+					quiz_id: quiz!.id,
 					question_text: q.question_text,
 					imageUrl: q.imageUrl,
 					settings: q.settings,
@@ -227,5 +228,5 @@
 	description="A kvíz és az összes kérdése véglegesen törlődik."
 	confirmLabel="Kvíz törlése"
 	onConfirm={() => void confirmDelete()}
-	onCancel={() => (deleteOpen = false)}
+	onClose={() => (deleteOpen = false)}
 />

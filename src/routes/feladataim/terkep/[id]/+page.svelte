@@ -570,5 +570,5 @@
 	description="A gondolattérkép és az összes pontja véglegesen törlődik."
 	confirmLabel="Térkép törlése"
 	onConfirm={() => void confirmDelete()}
-	onCancel={() => (deleteOpen = false)}
+	onClose={() => (deleteOpen = false)}
 />
