@@ -1,6 +1,7 @@
 <script lang="ts">
-	import { ChevronRight, Database, LogOut, Pencil, Trash2 } from '@lucide/svelte';
+	import { ChevronRight, Database, LoaderCircle, LogOut, Pencil, RefreshCw, Trash2 } from '@lucide/svelte';
 	import GoogleLoginButton from '$lib/components/GoogleLoginButton.svelte';
+	import { refreshAppNow } from '$lib/platform/pwa-client';
 	import type { User } from '$lib/state/auth.svelte';
 
 	interface Props {
@@ -14,6 +15,14 @@
 	}
 
 	let { user, initial, exportBusy, onExport, onDeleteRequest, onLogout, onEditName }: Props = $props();
+
+	// Kézi alkalmazásfrissítés a névjegykártyáról (új kiadás keresése és újratöltés).
+	let appRefreshing = $state(false);
+	async function refreshApp() {
+		if (appRefreshing) return;
+		appRefreshing = true;
+		await refreshAppNow();
+	}
 </script>
 
 <div class="mt-3">
@@ -38,6 +47,23 @@
 					<span class="block text-[15px] font-semibold text-ink-900 dark:text-white">Név módosítása</span>
 				</span>
 				<ChevronRight size={18} class="shrink-0 text-stone-300 dark:text-stone-600" />
+			</button>
+			<button
+				type="button"
+				onclick={() => void refreshApp()}
+				disabled={appRefreshing}
+				class="flex w-full items-center gap-3 px-4 py-3 text-left transition hover:bg-stone-50 active:bg-stone-100 disabled:opacity-60 dark:hover:bg-white/5 dark:active:bg-white/10"
+			>
+				{#if appRefreshing}
+					<LoaderCircle size={18} class="animate-spin shrink-0 text-stone-400 dark:text-stone-500" aria-hidden="true" />
+				{:else}
+					<RefreshCw size={18} class="shrink-0 text-stone-400 dark:text-stone-500" aria-hidden="true" />
+				{/if}
+				<span class="min-w-0 flex-1">
+					<span class="block text-[15px] font-semibold text-ink-900 dark:text-white">
+						{appRefreshing ? 'Frissítés folyamatban…' : 'Alkalmazás frissítése'}
+					</span>
+				</span>
 			</button>
 		</div>
 		<button

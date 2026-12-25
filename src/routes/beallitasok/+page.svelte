@@ -7,9 +7,7 @@
 		Compass,
 		Database,
 		Info,
-		LoaderCircle,
 		Palette,
-		RefreshCw,
 		Sparkles,
 		UserRound
 	} from '@lucide/svelte';
@@ -24,7 +22,6 @@
 	import { applyDisplaySettings } from '$lib/state/display';
 	import { toast } from '$lib/state/toast.svelte';
 	import { pushState, subscribePush, type PushState } from '$lib/platform/push-client';
-	import { refreshAppNow } from '$lib/platform/pwa-client';
 	import { APP_VERSION } from '$lib/app/version';
 	import { theme } from '$lib/state/theme.svelte';
 	import type { PageData } from './$types';
@@ -59,13 +56,6 @@
 	let user = $derived(auth.ready ? auth.user : (data.user ?? null));
 	let initial = $derived(user?.name.trim().charAt(0).toUpperCase() ?? '');
 	let sheet = $state<Sheet>(null);
-	// Kézi alkalmazásfrissítés a névjegykártyáról (új kiadás keresése és újratöltés).
-	let appRefreshing = $state(false);
-	async function refreshApp() {
-		if (appRefreshing) return;
-		appRefreshing = true;
-		await refreshAppNow();
-	}
 	let accountEdit = $state<AccountEdit>(null);
 	let whatsNewOpen = $state(false);
 
@@ -348,47 +338,29 @@
 <h1 class="font-display -mt-2 text-[22px] font-extrabold tracking-tight text-ink-900 dark:text-white">Beállítások</h1>
 
 <!-- Fiók -->
-<div
-	class="mt-3 flex w-full items-center gap-3.5 rounded-2xl border border-stone-200 bg-white p-4 dark:border-white/10 dark:bg-stone-900"
+<button
+	onclick={() => (sheet = 'account')}
+	class="mt-3 flex w-full items-center gap-3.5 rounded-2xl border border-stone-200 bg-white p-4 text-left transition hover:bg-stone-50 active:scale-[0.99] dark:border-white/10 dark:bg-stone-900 dark:hover:bg-white/5"
 >
-	<button
-		onclick={() => (sheet = 'account')}
-		class="flex min-w-0 flex-1 items-center gap-3.5 text-left transition active:scale-[0.99]"
-	>
-		{#if user}
-			<span class="grid size-11 shrink-0 place-items-center rounded-full bg-brand-500 text-[17px] font-extrabold text-white">
-				{initial}
-			</span>
-			<span class="min-w-0 flex-1">
-				<span class="block truncate text-[15px] font-bold text-ink-900 dark:text-white">{user.name}</span>
-				<span class="block truncate text-[13px] text-ink-400 dark:text-stone-500">{user.email}</span>
-			</span>
-		{:else}
-			<span class={tile}>
-				<UserRound size={22} />
-			</span>
-			<span class="min-w-0 flex-1">
-				<span class="block text-[15px] font-bold text-ink-900 dark:text-white">Fiók</span>
-				<span class="block truncate text-[13px] text-ink-400 dark:text-stone-500">Jelentkezz be a tanteremhez</span>
-			</span>
-		{/if}
-		<ChevronRight size={19} class="ml-auto shrink-0 text-stone-300 dark:text-stone-600" />
-	</button>
-	<button
-		type="button"
-		disabled={appRefreshing}
-		onclick={() => void refreshApp()}
-		aria-label="Alkalmazás frissítése"
-		title="Alkalmazás frissítése"
-		class="grid size-9 shrink-0 place-items-center rounded-full text-stone-400 transition hover:bg-stone-100 hover:text-ink-900 active:scale-95 disabled:opacity-50 dark:text-stone-500 dark:hover:bg-white/10 dark:hover:text-white"
-	>
-		{#if appRefreshing}
-			<LoaderCircle size={18} class="animate-spin" aria-hidden="true" />
-		{:else}
-			<RefreshCw size={18} aria-hidden="true" />
-		{/if}
-	</button>
-</div>
+	{#if user}
+		<span class="grid size-11 shrink-0 place-items-center rounded-full bg-brand-500 text-[17px] font-extrabold text-white">
+			{initial}
+		</span>
+		<span class="min-w-0 flex-1">
+			<span class="block truncate text-[15px] font-bold text-ink-900 dark:text-white">{user.name}</span>
+			<span class="block truncate text-[13px] text-ink-400 dark:text-stone-500">{user.email}</span>
+		</span>
+	{:else}
+		<span class={tile}>
+			<UserRound size={22} />
+		</span>
+		<span class="min-w-0 flex-1">
+			<span class="block text-[15px] font-bold text-ink-900 dark:text-white">Fiók</span>
+			<span class="block truncate text-[13px] text-ink-400 dark:text-stone-500">Jelentkezz be a tanteremhez</span>
+		</span>
+	{/if}
+	<ChevronRight size={19} class="shrink-0 text-stone-300 dark:text-stone-600" />
+</button>
 
 <!-- Opciók -->
 <div class="mt-3 divide-y divide-stone-100 overflow-hidden rounded-2xl border border-stone-200 bg-white dark:divide-white/5 dark:border-white/10 dark:bg-stone-900">
