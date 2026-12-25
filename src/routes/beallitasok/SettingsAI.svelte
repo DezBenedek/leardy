@@ -3,8 +3,7 @@
 	import { Check, Download, LoaderCircle, Trash2, Volume2 } from '@lucide/svelte';
 	import type { VoiceId } from '@mintplex-labs/piper-tts-web';
 	import type { LoadProgress } from 'phoneme-engine';
-	import Toggle from '$lib/components/Toggle.svelte';
-	import type { AppSettings, PronIpaMode, PronRecordMode } from '$lib/state/settings';
+	import type { AppSettings } from '$lib/state/settings';
 	import { toast } from '$lib/state/toast.svelte';
 	import {
 		PIPER_LANGUAGE_GROUPS,
@@ -30,12 +29,11 @@
 		getPhonemeCacheStatus,
 		removePhonemeLanguage,
 		removeSileroVad,
-		resolvePronunciationRecordMode,
 		type PhonemeCacheStatus
 	} from '$lib/pronunciation/phoneme-coach';
 
 	let {
-		settings = $bindable(),
+		settings,
 		onVoiceChange
 	}: {
 		settings: AppSettings;
@@ -60,19 +58,6 @@
 	let downloadingVad = $state(false);
 	let vadDownloadPct = $state<number | null>(null);
 	let removingVad = $state(false);
-
-	const IPA_MODE_OPTIONS: { value: PronIpaMode; label: string }[] = [
-		{ value: 'never', label: 'Soha' },
-		{ value: 'word', label: 'Szónál' },
-		{ value: 'always', label: 'Mindig' }
-	];
-
-	const RECORD_MODE_OPTIONS: { value: PronRecordMode; label: string }[] = [
-		{ value: 'auto', label: 'Auto' },
-		{ value: 'manual', label: 'Kézi' }
-	];
-
-	let activeRecordMode = $derived(resolvePronunciationRecordMode(settings.pronRecordMode));
 
 	function stopSamplePlayback() {
 		stopPiperPlayback();
@@ -647,103 +632,6 @@
 						{/if}
 					</button>
 				{/if}
-			</div>
-		</div>
-	</section>
-
-	<section aria-labelledby="ai-pron-heading">
-		<div class="mb-2 flex items-baseline justify-between gap-2 px-1">
-			<h3
-				id="ai-pron-heading"
-				class="text-[12px] font-extrabold tracking-wider text-stone-400 uppercase dark:text-stone-500"
-			>
-				Kiejtés gyakorlás
-			</h3>
-		</div>
-
-		<div class="divide-y divide-stone-100 rounded-2xl border border-stone-200 bg-white dark:divide-white/10 dark:border-white/10 dark:bg-stone-900">
-			<div class="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5">
-				<span class="text-[14px] font-semibold text-ink-900 dark:text-white">
-					Fonetikus átírás
-				</span>
-				<div
-					role="group"
-					aria-label="Fonetikus átírás megjelenítése"
-					class="inline-flex shrink-0 rounded-xl bg-stone-100 p-0.5 dark:bg-white/10"
-				>
-					{#each IPA_MODE_OPTIONS as opt (opt.value)}
-						{@const selected = settings.pronIpaMode === opt.value}
-						<button
-							type="button"
-							aria-pressed={selected}
-							onclick={() => (settings.pronIpaMode = opt.value)}
-							class={[
-								'h-7 rounded-[10px] px-2.5 text-[12px] font-bold transition active:scale-[0.97] motion-reduce:transition-none',
-								selected
-									? 'bg-white text-ink-900 shadow-sm dark:bg-stone-800 dark:text-white'
-									: 'text-stone-500 hover:text-ink-900 dark:text-stone-400 dark:hover:text-white'
-							]}
-						>
-							{opt.label}
-						</button>
-					{/each}
-				</div>
-			</div>
-
-			<div class="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5">
-				<span class="text-[14px] font-semibold text-ink-900 dark:text-white">
-					Alap felvételi mód
-				</span>
-				<div
-					role="group"
-					aria-label="Alap felvételi mód"
-					class="inline-flex shrink-0 rounded-xl bg-stone-100 p-0.5 dark:bg-white/10"
-				>
-					{#each RECORD_MODE_OPTIONS as opt (opt.value)}
-						{@const selected = activeRecordMode === opt.value}
-						<button
-							type="button"
-							aria-pressed={selected}
-							onclick={() => (settings.pronRecordMode = opt.value)}
-							class={[
-								'h-7 rounded-[10px] px-2.5 text-[12px] font-bold transition active:scale-[0.97] motion-reduce:transition-none',
-								selected
-									? 'bg-white text-ink-900 shadow-sm dark:bg-stone-800 dark:text-white'
-									: 'text-stone-500 hover:text-ink-900 dark:text-stone-400 dark:hover:text-white'
-							]}
-						>
-							{opt.label}
-						</button>
-					{/each}
-				</div>
-			</div>
-
-			<div class="flex items-center justify-between gap-3 px-3.5 py-2.5">
-				<span class="text-[14px] font-semibold text-ink-900 dark:text-white">
-					Élő mondatkövetés
-				</span>
-				<Toggle bind:checked={settings.pronLiveTracking} label="Élő mondatkövetés" />
-			</div>
-
-			<div class="flex items-center justify-between gap-3 px-3.5 py-2.5">
-				<span class="text-[14px] font-semibold text-ink-900 dark:text-white">
-					Hangsúlycsíkok
-				</span>
-				<Toggle bind:checked={settings.pronShowStressBars} label="Hangsúlycsíkok" />
-			</div>
-
-			<div class="flex items-center justify-between gap-3 px-3.5 py-2.5">
-				<span class="text-[14px] font-semibold text-ink-900 dark:text-white">
-					Automatikus újrahallgatás
-				</span>
-				<Toggle bind:checked={settings.pronAutoResume} label="Automatikus újrahallgatás" />
-			</div>
-
-			<div class="flex items-center justify-between gap-3 px-3.5 py-2.5">
-				<span class="text-[14px] font-semibold text-ink-900 dark:text-white">
-					Segédszövegek
-				</span>
-				<Toggle bind:checked={settings.pronShowHints} label="Segédszövegek" />
 			</div>
 		</div>
 	</section>

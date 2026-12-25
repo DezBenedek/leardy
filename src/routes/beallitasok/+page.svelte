@@ -491,7 +491,7 @@
 				onToggleWordSubject={toggleWordSubject}
 			/>
 		{:else if sheet === 'ai'}
-			<SettingsAI bind:settings onVoiceChange={setAiVoice} />
+			<SettingsAI {settings} onVoiceChange={setAiVoice} />
 		{:else if sheet === 'storage'}
 			<SettingsStorage
 				{storageInfo}
