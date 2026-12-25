@@ -820,7 +820,10 @@ export function createStableMicRecorder(defaultOpts: TrimOptions = {}): StableMi
 
 				hfProcessChain = hfProcessChain.then(async () => {
 					hfPendingChunks = Math.max(0, hfPendingChunks - 1);
-					if (mySession !== sessionId || !handsFreeActive || hfPhase === 'paused' || hfFinalizing) {
+					const isStoppedOrPaused = () =>
+						mySession !== sessionId || !handsFreeActive || hfPhase === 'paused' || hfFinalizing;
+
+					if (isStoppedOrPaused()) {
 						return;
 					}
 					if (performance.now() < hfResumeGuardUntil) return;
@@ -842,7 +845,7 @@ export function createStableMicRecorder(defaultOpts: TrimOptions = {}): StableMi
 						await processChunkWithRms(sample, chunk16k);
 						return;
 					}
-					if (mySession !== sessionId || !handsFreeActive || hfPhase === 'paused' || hfFinalizing) {
+					if (isStoppedOrPaused()) {
 						return;
 					}
 
