@@ -6,12 +6,26 @@ import type {
 	LiveSession,
 	LoadProgress,
 	PhonemeCoach,
-	ScoreOptions
+	ScoreOptions,
+	SileroTrimOptions,
+	SileroVadOptions,
+	VadSegment,
+	VadStream
 } from 'phoneme-engine';
+import {
+	LOW_VOLUME_RAW_PEAK,
+	SAMPLE_RATE,
+	trimAndNormalize,
+	type ProcessedRecording
+} from 'phoneme-engine/core';
 import { runAiExclusive } from './ai-gate';
 
 export const PHONEME_CACHE_NAME = 'phoneme-engine-v1';
-export const PHONEME_CORE_SIZE_MB = 80;
+export const PHONEME_CORE_SIZE_MB = 82;
+
+export type PronunciationRecordMode = 'auto' | 'manual';
+
+const RECORD_MODE_STORAGE_KEY = 'leardy-pronunciation-record-mode';
 
 export interface PhonemeLanguageInfo {
 	lang: 'en' | 'de' | 'it';
@@ -34,6 +48,7 @@ let sharedCoach: PhonemeCoach | null = null;
 const loadedLangs = new Set<Lang>();
 const loadingPromises = new Map<Lang, Promise<void>>();
 let activeLiveSessions = 0;
+let activeVadStreams = 0;
 
 /* Tétlenség után a worker ONNX szálkészletével együtt leáll: addig csak a
    memóriát foglalja, és a gépet is feleslegesen tartja ébren. */
@@ -50,10 +65,10 @@ function cancelIdleRelease(): void {
 /** A fonéma worker 60 másodperc tétlenség utáni automatikus leállításának ütemezése. */
 export function schedulePhonemeCoachRelease(): void {
 	cancelIdleRelease();
-	if (!sharedCoach || activeLiveSessions > 0) return;
+	if (!sharedCoach || activeLiveSessions > 0 || activeVadStreams > 0) return;
 	idleReleaseTimer = setTimeout(() => {
 		idleReleaseTimer = null;
-		if (activeLiveSessions === 0) resetSharedCoach();
+		if (activeLiveSessions === 0 && activeVadStreams === 0) resetSharedCoach();
 	}, PHONEME_IDLE_RELEASE_MS);
 }
 
@@ -81,6 +96,7 @@ function resetSharedCoach(): void {
 	sharedCoach = null;
 	loadedLangs.clear();
 	activeLiveSessions = 0;
+	activeVadStreams = 0;
 }
 
 const PHONEME_CORE_FILES = [
@@ -90,7 +106,8 @@ const PHONEME_CORE_FILES = [
 	'wasm/pronunciada-wasm-main.js',
 	'wasm/pronunciada-wasm-main.wasm',
 	'ort/ort-wasm-simd-threaded.wasm',
-	'models/model.q4.scoring.onnx'
+	'models/model.q4.scoring.onnx',
+	'models/silero_vad_v5.onnx'
 ] as const;
 
 export async function getPhonemeCacheStatus(): Promise<PhonemeCacheStatus> {
@@ -144,7 +161,7 @@ export async function downloadPhonemeCore(onProgress?: (fraction: number) => voi
 	const cache = await caches.open(PHONEME_CACHE_NAME);
 	const base = absoluteAssetBaseUrl();
 	// Közelítő összméret (bájt), hogy a folyamatsáv egyenletesen haladjon a fájlok között.
-	const estTotal = 80_475_000;
+	const estTotal = 82_679_000;
 	let completedBytes = 0;
 
 	for (const rel of PHONEME_CORE_FILES) {
@@ -226,6 +243,42 @@ export async function getSharedPhonemeCoach(): Promise<PhonemeCoach> {
 
 export function isPhonemeLangLoaded(lang: Lang): boolean {
 	return loadedLangs.has(lang);
+}
+
+/**
+ * Eldönti, hogy az eszközön alapértelmezettként érdemes-e bekapcsolni a kéz nélküli
+ * (automatikus Silero VAD) figyelést. Csak a kifejezetten gyenge telefonokon indul
+ * kézi felvétel gombbal, de a felhasználó bármikor átválthat.
+ */
+export function canUseHandsFreeDefault(): boolean {
+	if (!browser || typeof navigator === 'undefined') return false;
+	const cores = navigator.hardwareConcurrency ?? 0;
+	const mem = (navigator as Navigator & { deviceMemory?: number }).deviceMemory;
+	const isMobile = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
+	if (typeof mem === 'number' && mem <= 2) return false;
+	if (cores > 0 && cores <= 2) return false;
+	if (isMobile && typeof mem === 'number' && mem <= 3 && cores > 0 && cores <= 4) return false;
+	return true;
+}
+
+export function loadPronunciationRecordMode(): PronunciationRecordMode {
+	if (!browser) return 'auto';
+	try {
+		const saved = localStorage.getItem(RECORD_MODE_STORAGE_KEY);
+		if (saved === 'auto' || saved === 'manual') return saved;
+	} catch {
+		// localStorage nem érhető el
+	}
+	return canUseHandsFreeDefault() ? 'auto' : 'manual';
+}
+
+export function savePronunciationRecordMode(mode: PronunciationRecordMode): void {
+	if (!browser) return;
+	try {
+		localStorage.setItem(RECORD_MODE_STORAGE_KEY, mode);
+	} catch {
+		// localStorage nem érhető el
+	}
 }
 
 /**
@@ -363,4 +416,241 @@ export async function startLiveWithPhonemeCoach(
 		release();
 		throw err;
 	}
+}
+
+/** Streaming Silero VAD v5 munkamenet létrehozása tétlenségvédelemmel.
+ *  A visszaadott stream close() hívása engedi el a worker-védelmet. */
+export async function createVadStreamWithPhonemeCoach(opts?: SileroVadOptions): Promise<VadStream> {
+	cancelIdleRelease();
+	activeVadStreams += 1;
+	let released = false;
+	const release = () => {
+		if (released) return;
+		released = true;
+		activeVadStreams = Math.max(0, activeVadStreams - 1);
+		schedulePhonemeCoachRelease();
+	};
+	try {
+		const raw = await runAiExclusive(async () => {
+			const coach = await getSharedPhonemeCoach();
+			cancelIdleRelease();
+			return coach.createVadStream(opts);
+		});
+		return {
+			streamId: raw.streamId,
+			feed: (chunk16k) => raw.feed(chunk16k),
+			reset: () => raw.reset(),
+			async close() {
+				try {
+					await raw.close();
+				} finally {
+					release();
+				}
+			}
+		};
+	} catch (err) {
+		release();
+		throw err;
+	}
+}
+
+/** Offline Silero VAD v5 beszédszakasz-keresés a közös AI-kapun keresztül. */
+export async function detectSpeechWithPhonemeCoach(
+	pcm16k: Float32Array,
+	opts?: SileroTrimOptions
+): Promise<VadSegment[]> {
+	cancelIdleRelease();
+	try {
+		return await runAiExclusive(async () => {
+			const coach = await getSharedPhonemeCoach();
+			cancelIdleRelease();
+			return coach.detectSpeech(pcm16k, opts);
+		});
+	} finally {
+		schedulePhonemeCoachRelease();
+	}
+}
+
+export interface PreparedSpeechAudio extends ProcessedRecording {
+	/** Valódi beszéd becsült hossza másodpercben (csend-párnázás nélkül). */
+	speechDurationS: number;
+	/** Igaz, ha nem érzékelhető értékelhető beszéd. */
+	noSpeech: boolean;
+	/** Igaz, ha a jel túlvezérelt volt. */
+	clipping: boolean;
+	/** Igaz, ha Silero VAD v5 szegmentálás alapján készült a vágás. */
+	usedSilero: boolean;
+}
+
+function roundTo(val: number, decimals: number): number {
+	const f = 10 ** decimals;
+	return Math.round(val * f) / f;
+}
+
+/**
+ * A Silero VAD által talált beszédszakaszok körüli pontos vágás, 0,25 s pre/post-roll
+ * védelemmel a szóeleji (/θ, f, s, h, p, t, k/) és szóvégi mássalhangzókhoz,
+ * lágy peak normalizálással és 0,15 s csend-párnázással.
+ * Kliens oldalon fut, így a visszajátszható `lastAudio` és a pontozott jel időben 1:1 egyezik.
+ */
+function trimAndNormalizeWithSegments(
+	rawInput: Float32Array,
+	segments: VadSegment[],
+	opts: SileroTrimOptions = {}
+): ProcessedRecording & { speechDurationS: number } {
+	const prePadS = opts.prePadS ?? 0.25;
+	const postPadS = opts.postPadS ?? 0.25;
+	const silencePadS = opts.silencePadS ?? 0.15;
+	const targetPeak = opts.targetPeak ?? 0.7;
+	const maxGain = opts.maxGain ?? 6.0;
+	const minSpeechPeak = 0.015;
+
+	const rawDurationS = roundTo(rawInput.length / SAMPLE_RATE, 3);
+	let rawPeak = 0;
+	let sum = 0;
+	for (let i = 0; i < rawInput.length; i++) {
+		const v = rawInput[i];
+		const av = Math.abs(v);
+		if (av > rawPeak) rawPeak = av;
+		sum += v;
+	}
+
+	const raw = new Float32Array(rawInput.length);
+	const mean = rawInput.length > 0 ? sum / rawInput.length : 0;
+	for (let i = 0; i < rawInput.length; i++) {
+		raw[i] = rawInput[i] - mean;
+	}
+
+	const firstStart = segments[0].startS;
+	const lastEnd = segments[segments.length - 1].endS;
+	const s0 = Math.max(0, Math.floor((firstStart - prePadS) * SAMPLE_RATE));
+	const s1 = Math.min(raw.length, Math.ceil((lastEnd + postPadS) * SAMPLE_RATE));
+
+	const speech = raw.slice(s0, s1);
+	const trimmed = s0 > 0 || s1 < raw.length;
+
+	let speechPeak = 0;
+	for (let i = 0; i < speech.length; i++) {
+		const av = Math.abs(speech[i]);
+		if (av > speechPeak) speechPeak = av;
+	}
+
+	let gain = 1.0;
+	if (speechPeak >= minSpeechPeak) {
+		if (speechPeak < targetPeak) {
+			gain = Math.min(maxGain, targetPeak / speechPeak);
+		} else if (speechPeak > 0.95) {
+			gain = 0.9 / speechPeak;
+		}
+		if (gain !== 1.0) {
+			for (let i = 0; i < speech.length; i++) speech[i] *= gain;
+		}
+	}
+
+	// 10 ms szélső be-/kiúszás a kattanások elkerülésére.
+	const fadeN = Math.min(Math.floor(0.01 * SAMPLE_RATE), Math.floor(speech.length / 2));
+	if (fadeN > 0) {
+		for (let i = 0; i < fadeN; i++) {
+			const ramp = fadeN === 1 ? 0 : i / (fadeN - 1);
+			speech[i] *= ramp;
+			speech[speech.length - 1 - i] *= ramp;
+		}
+	}
+
+	const padN = Math.round(silencePadS * SAMPLE_RATE);
+	const totalLen = speech.length + 2 * padN;
+	const audio = new Float32Array(totalLen);
+	let peak = 0;
+	let rmsAcc = 0;
+	for (let i = 0; i < speech.length; i++) {
+		const clamped = Math.max(-1, Math.min(1, speech[i]));
+		audio[padN + i] = clamped;
+		const av = Math.abs(clamped);
+		if (av > peak) peak = av;
+		rmsAcc += speech[i] * speech[i];
+	}
+	const rms = speech.length > 0 ? Math.sqrt(rmsAcc / speech.length) : 0;
+
+	return {
+		audio,
+		sampleRate: SAMPLE_RATE,
+		durationS: roundTo(totalLen / SAMPLE_RATE, 3),
+		rawDurationS,
+		rawPeak: roundTo(rawPeak, 4),
+		peak: roundTo(peak, 4),
+		rms: roundTo(rms, 4),
+		padS: silencePadS,
+		trimmed,
+		normalizedGain: roundTo(gain, 2),
+		lowVolumeWarning: rawPeak < LOW_VOLUME_RAW_PEAK,
+		speechDurationS: roundTo(Math.max(0, lastEnd - firstStart), 3)
+	};
+}
+
+/**
+ * Nyers 16 kHz mono felvétel előkészítése pontozáshoz és visszahallgatáshoz:
+ * elsődlegesen Silero VAD v5 szegmentálással (0,25 s pre/post-roll védelemmel),
+ * hiba vagy offline állapot esetén zökkenőmentes RMS tartalékkal.
+ */
+export async function preprocessAudioForScoring(
+	rawPcm16k: Float32Array,
+	opts: SileroTrimOptions & { useSilero?: boolean } = {}
+): Promise<PreparedSpeechAudio> {
+	if (!rawPcm16k || rawPcm16k.length === 0) {
+		const empty = trimAndNormalize(new Float32Array(0), { sampleRate: SAMPLE_RATE });
+		return {
+			...empty,
+			speechDurationS: 0,
+			noSpeech: true,
+			clipping: false,
+			usedSilero: false
+		};
+	}
+
+	let rawPeak = 0;
+	for (let i = 0; i < rawPcm16k.length; i++) {
+		const av = Math.abs(rawPcm16k[i]);
+		if (av > rawPeak) rawPeak = av;
+	}
+
+	const trySilero = opts.useSilero !== false;
+	if (trySilero) {
+		try {
+			const segments = await detectSpeechWithPhonemeCoach(rawPcm16k, opts);
+			if (segments.length > 0) {
+				const processed = trimAndNormalizeWithSegments(rawPcm16k, segments, opts);
+				return {
+					...processed,
+					noSpeech: processed.rawPeak < 0.015 || processed.speechDurationS < 0.12,
+					clipping: processed.rawPeak >= 0.98,
+					usedSilero: true
+				};
+			}
+			// A Silero nem talált emberi beszédet: ha a jel ráadásul halk, tényleg csend/zaj volt.
+			if (rawPeak < 0.035) {
+				const empty = trimAndNormalize(new Float32Array(0), { sampleRate: SAMPLE_RATE });
+				return {
+					...empty,
+					rawDurationS: roundTo(rawPcm16k.length / SAMPLE_RATE, 3),
+					rawPeak: roundTo(rawPeak, 4),
+					speechDurationS: 0,
+					noSpeech: true,
+					clipping: false,
+					usedSilero: true
+				};
+			}
+		} catch {
+			// Silero VAD nem elérhető (pl. offline régi gyorsítótár): esik vissza RMS-re.
+		}
+	}
+
+	const fallback = trimAndNormalize(rawPcm16k, { sampleRate: SAMPLE_RATE });
+	const speechDurationS = roundTo(Math.max(0, fallback.durationS - 2 * fallback.padS), 3);
+	return {
+		...fallback,
+		speechDurationS,
+		noSpeech: fallback.rawPeak < 0.015 || speechDurationS < 0.14,
+		clipping: fallback.rawPeak >= 0.98,
+		usedSilero: false
+	};
 }
