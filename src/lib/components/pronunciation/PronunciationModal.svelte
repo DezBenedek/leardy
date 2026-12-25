@@ -66,11 +66,7 @@
 
 	const BASE_RECORD_MS = 8000;
 	const MAX_SENTENCE_RECORD_MS = 30000;
-	const AUTO_STOP_START_GUARD_MS = 350;
-	const AUTO_STOP_MIN_SPEECH_MS = 280;
-	const AUTO_STOP_WORD_SILENCE_MS = 1300;
-	const AUTO_STOP_SENTENCE_SILENCE_MS = 2400;
-	const AUTO_STOP_LIVE_DONE_SILENCE_MS = 1100;
+	const AUTO_STOP_LIVE_DONE_SILENCE_MS = 900;
 	const AUTO_STOP_MIN_RMS = 0.014;
 	const AUTO_STOP_MAX_RMS = 0.05;
 	const LIVE_SLOW_FEED_MS = 1200;
@@ -540,24 +536,19 @@
 			const currentLang = lang;
 			const currentTarget = wordCheck?.target;
 			const limitMs = maxRecordMs;
-			const isSentence = effectiveWordCount > 1;
 			let autoStopTriggered = false;
-			let speechMs = 0;
 			let silenceMs = 0;
 			let noiseFloor = 0.006;
 			let slowFeedCount = 0;
-			let startedAt = 0;
 
 			stopAllAudio();
 			liveFeedChain = Promise.resolve();
 			liveState = null;
 			startingMic = true;
 
-			const isLiveDone = (state: LiveState | null): boolean => {
+			const isAllWordsDetected = (state: LiveState | null): boolean => {
 				if (!state || state.words.length === 0) return false;
-				if (state.currentWordIndex === -1) return true;
-				const last = state.words[state.words.length - 1];
-				return Boolean(last && (last.status === 'spoken' || last.status === 'correct'));
+				return state.words.every((w) => w.status === 'spoken' || w.status === 'correct');
 			};
 
 			const triggerAutoStop = () => {
@@ -574,35 +565,22 @@
 				scheduleLevel(sample.level);
 				if (autoStopTriggered || !recording || myRecordSeq !== recordSessionSeq) return;
 
-				// Az első rövid időszakban még ne számolja a leállást (gombkattintás, asztalkoppanás ellen).
-				if (startedAt === 0 || performance.now() - startedAt < AUTO_STOP_START_GUARD_MS) {
-					if (sample.rms < 0.025) noiseFloor = noiseFloor * 0.85 + sample.rms * 0.15;
-					return;
-				}
-
 				// Csak a halk ablakokból frissítjük a háttérzajszintet, hogy a beszéd ne tolja fel.
 				if (sample.rms < 0.025) {
 					noiseFloor = noiseFloor * 0.9 + sample.rms * 0.1;
 				}
-				const speechThr = Math.min(AUTO_STOP_MAX_RMS, Math.max(AUTO_STOP_MIN_RMS, noiseFloor * 2.5));
-				const liveDone = isLiveDone(liveState);
-
-				if (sample.rms >= speechThr) {
-					speechMs += sample.chunkMs;
+				// Automatikus leállítás kizárólag aktív élő követésnél, ha már minden szót érzékelt.
+				if (!activeLive || !isAllWordsDetected(liveState)) {
 					silenceMs = 0;
 					return;
 				}
-				// Ha még nem volt elég beszéd, csak akkor indítsunk csend-számlálót, ha a live már elérte a végét.
-				if (!liveDone && speechMs < AUTO_STOP_MIN_SPEECH_MS) return;
-
+				const speechThr = Math.min(AUTO_STOP_MAX_RMS, Math.max(AUTO_STOP_MIN_RMS, noiseFloor * 2.5));
+				if (sample.rms >= speechThr) {
+					silenceMs = 0;
+					return;
+				}
 				silenceMs += sample.chunkMs;
-				const silenceLimit = !isSentence
-					? AUTO_STOP_WORD_SILENCE_MS
-					: liveDone
-						? AUTO_STOP_LIVE_DONE_SILENCE_MS
-						: AUTO_STOP_SENTENCE_SILENCE_MS;
-
-				if (silenceMs >= silenceLimit) {
+				if (silenceMs >= AUTO_STOP_LIVE_DONE_SILENCE_MS) {
 					triggerAutoStop();
 				}
 			};
@@ -644,7 +622,6 @@
 				startingMic = false;
 				recording = true;
 				recordStartedAt = performance.now();
-				startedAt = recordStartedAt;
 				recordTimer = setInterval(() => {
 					if (performance.now() - recordStartedAt >= limitMs) {
 						triggerAutoStop();
