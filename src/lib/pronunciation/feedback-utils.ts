@@ -277,12 +277,13 @@ export function buildStressTips(result: CoachingResult): string[] {
 	return out;
 }
 
-/** A legfontosabb tippek összegyűjtése duplikáció nélkül (kimaradt szavak, fonémák, kettős hang). */
+/** A legfontosabb tippek összegyűjtése duplikáció nélkül (kimaradt szavak, opcionálisan hangsúly és fonémák, valamint kettős hang). */
 export function buildPrioritizedTips(
 	result: CoachingResult,
 	details: SegmentDetail[],
 	maxCount = 3,
-	includeStress = true
+	includeStress = true,
+	includePhonemes = true
 ): string[] {
 	const out: string[] = [];
 	const seen = new Set<string>();
@@ -313,19 +314,22 @@ export function buildPrioritizedTips(
 		}
 	}
 
-	// 3. A legrosszabb (piros/sárga) szegmensek dúsított tippjei.
-	const problematic = [...details]
-		.filter((d) => d.status !== 'ok' && d.tip)
-		.sort((a, b) => a.probPct - b.probPct);
-	for (const d of problematic) {
-		pushUnique(d.tip);
-		if (out.length >= maxCount) return out;
+	// 3. A legrosszabb (piros/sárga) szegmensek dúsított tippjei (opcionálisan, ha nem a karakterre koppintva nyílnak).
+	if (includePhonemes) {
+		const problematic = [...details]
+			.filter((d) => d.status !== 'ok' && d.tip)
+			.sort((a, b) => a.probPct - b.probPct);
+		for (const d of problematic) {
+			pushUnique(d.tip);
+			if (out.length >= maxCount) return out;
+		}
 	}
 
 	// 4. Tartalékként a motor egyéb tippjei (pl. olasz kettős mássalhangzó).
 	for (const rawTip of result.tips) {
 		const clean = sanitizeTipText(rawTip);
 		if (isGenericFallbackTip(clean)) continue;
+		if (!includePhonemes && !clean.toLowerCase().includes('kettős mássalhangzó')) continue;
 		pushUnique(clean);
 		if (out.length >= maxCount) return out;
 	}

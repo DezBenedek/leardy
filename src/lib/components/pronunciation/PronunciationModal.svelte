@@ -268,7 +268,7 @@
 	);
 	let stressTips = $derived(result ? buildStressTips(result) : []);
 	let prioritizedTips = $derived(
-		result ? buildPrioritizedTips(result, segmentDetails, 3, false) : []
+		result ? buildPrioritizedTips(result, segmentDetails, 3, false, false) : []
 	);
 	// A szavak globális phone-offsetjei, hogy a result.words[i].segments globális phoneIndices-eit visszaalakítsuk lokálisra.
 	let wordPhoneOffsets = $derived.by(() => {
