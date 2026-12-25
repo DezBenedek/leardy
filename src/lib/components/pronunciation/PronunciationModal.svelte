@@ -4,6 +4,7 @@
 	import {
 		AlertTriangle,
 		Check,
+		ChevronDown,
 		LoaderCircle,
 		Mic,
 		Pause,
@@ -32,6 +33,7 @@
 	import {
 		buildPrioritizedTips,
 		buildPronunciationSummary,
+		buildStressTips,
 		buildWordDetails,
 		formatIpaWithStress,
 		sanitizeTipText,
@@ -121,6 +123,7 @@
 	let lastAudio = $state.raw<Float32Array | null>(null);
 	let liveState = $state.raw<LiveState | null>(null);
 	let selectedSegIndex = $state<number | null>(null);
+	let stressDetailsOpen = $state(false);
 	let lowVolume = $state(false);
 	let clipping = $state(false);
 	let noticeMsg = $state<string | null>(null);
@@ -263,8 +266,9 @@
 	let selectedWord = $derived(
 		selectedSeg ? (wordDetails[selectedSeg.wordIndex] ?? null) : null
 	);
+	let stressTips = $derived(result ? buildStressTips(result) : []);
 	let prioritizedTips = $derived(
-		result ? buildPrioritizedTips(result, segmentDetails, 3) : []
+		result ? buildPrioritizedTips(result, segmentDetails, 3, false) : []
 	);
 	// A szavak globális phone-offsetjei, hogy a result.words[i].segments globális phoneIndices-eit visszaalakítsuk lokálisra.
 	let wordPhoneOffsets = $derived.by(() => {
@@ -299,9 +303,8 @@
 	let liveStumble = $derived(Boolean(recording && liveState && liveState.matchQuality < 0.45));
 
 	function liveWordClass(status: string): string {
-		if (status === 'correct') return 'text-emerald-600 dark:text-emerald-400';
 		if (status === 'active') return 'rounded-lg bg-brand-500/15 px-1 text-brand-700 ring-1 ring-brand-500/35 dark:text-brand-300';
-		if (status === 'spoken') return 'text-ink-900 dark:text-white';
+		if (status === 'correct' || status === 'spoken') return 'text-ink-900 dark:text-white';
 		return 'text-stone-400 dark:text-stone-500';
 	}
 
@@ -403,6 +406,7 @@
 	function clearFeedback() {
 		result = null;
 		selectedSegIndex = null;
+		stressDetailsOpen = false;
 		lowVolume = false;
 		clipping = false;
 		noticeMsg = null;
@@ -719,6 +723,7 @@
 					? scored
 					: { ...scored, word: currentWord };
 			selectedSegIndex = null;
+			stressDetailsOpen = false;
 		} catch (e) {
 			if (myScoreSeq !== scoreSeq || expectedRun !== runSeq) return;
 			if (isFatalCoachError(e)) {
@@ -927,6 +932,7 @@
 					? scored
 					: { ...scored, word: currentWord };
 			selectedSegIndex = null;
+			stressDetailsOpen = false;
 		} catch (e) {
 			if (myScoreSeq !== scoreSeq) return;
 			if (isFatalCoachError(e)) {
@@ -1162,7 +1168,13 @@
 	}
 
 	function toggleSegment(idx: number) {
+		stressDetailsOpen = false;
 		selectedSegIndex = selectedSegIndex === idx ? null : idx;
+	}
+
+	function toggleStressDetails() {
+		selectedSegIndex = null;
+		stressDetailsOpen = !stressDetailsOpen;
 	}
 
 	function onVisibilityChange() {
@@ -1470,24 +1482,51 @@
 								</span>
 							{/if}
 							{#if stressBadge}
-								<span
-									class={[
-										'inline-flex items-center rounded-full px-3 py-1 text-[12px] font-bold tabular-nums',
-										stressBadge.issue
-											? 'bg-red-500/15 text-red-700 dark:text-red-300'
-											: 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
-									]}
-								>
-									{#if stressBadge.issue}
-										Hangsúly: elcsúszott{#if stressBadge.pattern}{' · '}{stressBadge.pattern}{/if}
-									{:else if stressBadge.probPct !== null}
-										Hangsúly: {stressBadge.probPct}% ✓
-									{/if}
-								</span>
+								{#if stressBadge.issue && stressTips.length > 0}
+									<button
+										type="button"
+										onclick={toggleStressDetails}
+										aria-expanded={stressDetailsOpen}
+										class={[
+											'inline-flex items-center gap-1 rounded-full bg-red-500/15 px-3 py-1 text-[12px] font-bold text-red-700 tabular-nums transition hover:bg-red-500/25 active:scale-95 dark:text-red-300',
+											stressDetailsOpen ? 'ring-2 ring-red-500/40' : ''
+										]}
+									>
+										<span>
+											Hangsúly: elcsúszott{#if stressBadge.pattern}{' · '}{stressBadge.pattern}{/if}{#if stressTips.length > 1}{' '}(+{stressTips.length - 1}){/if}
+										</span>
+										<ChevronDown
+											size={13}
+											class={['transition-transform duration-150', stressDetailsOpen ? 'rotate-180' : '']}
+											aria-hidden="true"
+										/>
+									</button>
+								{:else}
+									<span
+										class={[
+											'inline-flex items-center rounded-full px-3 py-1 text-[12px] font-bold tabular-nums',
+											stressBadge.issue
+												? 'bg-red-500/15 text-red-700 dark:text-red-300'
+												: 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+										]}
+									>
+										{#if stressBadge.issue}
+											Hangsúly: elcsúszott{#if stressBadge.pattern}{' · '}{stressBadge.pattern}{/if}
+										{:else if stressBadge.probPct !== null}
+											Hangsúly: {stressBadge.probPct}% ✓
+										{/if}
+									</span>
+								{/if}
 							{/if}
 						</div>
 
-						{#if !selectedSeg && prioritizedTips.length > 0 && (isMultiWord || result.stress.issue || result.geminate.some((g) => g.status !== 'ok'))}
+						{#if stressDetailsOpen && stressTips.length > 0}
+							<ul class="mt-3 space-y-1.5 rounded-xl border border-red-200/80 bg-red-50/70 px-3 py-2.5 text-left text-[12px] leading-snug font-medium text-red-800 dark:border-red-500/25 dark:bg-red-500/10 dark:text-red-200">
+								{#each stressTips as tip (tip)}
+									<li>{tip}</li>
+								{/each}
+							</ul>
+						{:else if !selectedSeg && prioritizedTips.length > 0 && (isMultiWord || result.geminate.some((g) => g.status !== 'ok'))}
 							<ul class="mt-3 space-y-1.5 rounded-xl border border-stone-200/80 bg-stone-50 px-3 py-2.5 text-left text-[12px] leading-snug font-medium text-ink-600 dark:border-white/10 dark:bg-white/5 dark:text-stone-300">
 								{#each prioritizedTips as tip (tip)}
 									<li>{tip}</li>

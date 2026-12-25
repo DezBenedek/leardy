@@ -255,19 +255,44 @@ export function buildSegmentDetails(result: CoachingResult): SegmentDetail[] {
 	return buildWordDetails(result).flatMap((w) => w.segments);
 }
 
-/** A legfontosabb tippek összegyűjtése duplikáció nélkül (kimaradt szavak, hangsúly, kettős hang, fonémák). */
+/** Az elcsúszott szóhangsúlyokhoz tartozó tippek deduplikált listája. */
+export function buildStressTips(result: CoachingResult): string[] {
+	const out: string[] = [];
+	const seen = new Set<string>();
+	const pushUnique = (tip: string | null | undefined) => {
+		if (!tip) return;
+		const clean = sanitizeTipText(tip);
+		if (!clean || seen.has(clean)) return;
+		seen.add(clean);
+		out.push(clean);
+	};
+	for (const w of result.words ?? []) {
+		if (w.stress?.issue && w.stress.tipHu) {
+			pushUnique(w.stress.tipHu);
+		}
+	}
+	if (result.stress?.issue && result.stress.tipHu) {
+		pushUnique(result.stress.tipHu);
+	}
+	return out;
+}
+
+/** A legfontosabb tippek összegyűjtése duplikáció nélkül (kimaradt szavak, fonémák, kettős hang). */
 export function buildPrioritizedTips(
 	result: CoachingResult,
 	details: SegmentDetail[],
-	maxCount = 3
+	maxCount = 3,
+	includeStress = true
 ): string[] {
 	const out: string[] = [];
 	const seen = new Set<string>();
+	const stressTipSet = includeStress ? null : new Set(buildStressTips(result));
 
 	const pushUnique = (tip: string | null) => {
 		if (!tip) return;
 		const clean = sanitizeTipText(tip);
 		if (!clean || seen.has(clean)) return;
+		if (stressTipSet && (stressTipSet.has(clean) || clean.toLowerCase().includes('szóhangsúly'))) return;
 		seen.add(clean);
 		out.push(clean);
 	};
@@ -280,16 +305,12 @@ export function buildPrioritizedTips(
 		}
 	}
 
-	// 2. Elcsúszott szóhangsúly (ha a motor megadta a mintát is).
-	for (const w of result.words ?? []) {
-		if (w.stress?.issue && w.stress.tipHu) {
-			pushUnique(w.stress.tipHu);
+	// 2. Elcsúszott szóhangsúly (opcionálisan, ha nem külön jelvényből nyílik).
+	if (includeStress) {
+		for (const tip of buildStressTips(result)) {
+			pushUnique(tip);
 			if (out.length >= maxCount) return out;
 		}
-	}
-	if (result.stress?.issue && result.stress.tipHu) {
-		pushUnique(result.stress.tipHu);
-		if (out.length >= maxCount) return out;
 	}
 
 	// 3. A legrosszabb (piros/sárga) szegmensek dúsított tippjei.
