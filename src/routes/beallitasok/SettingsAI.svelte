@@ -601,7 +601,7 @@
 						</span>
 					</div>
 					<p class="mt-0.5 text-[11px] font-medium text-stone-400 dark:text-stone-500">
-						Pontosabb beszéd- és csendérzékelés zajos környezetben; nélküle egyszerű hangerőmérés működik.
+						Pontosabb beszéd- és csendérzékelés
 					</p>
 				</div>
 
