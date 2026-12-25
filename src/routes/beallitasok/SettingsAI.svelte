@@ -601,7 +601,7 @@
 						</span>
 					</div>
 					<p class="mt-0.5 text-[11px] font-medium text-stone-400 dark:text-stone-500">
-						Pontos beszédkezdet és csendérzékelés (nincs letöltve: RMS tartalék).
+						Pontosabb beszéd- és csendérzékelés zajos környezetben; nélküle egyszerű hangerőmérés működik.
 					</p>
 				</div>
 
