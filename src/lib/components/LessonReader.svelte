@@ -227,13 +227,16 @@
 
 	$effect(() => tutorial?.register('lesson', {
 		prepare(step) {
-			viewMode = 'guided';
-			if (step.id === 'section-quiz') {
+			if (step.id === 'lesson-quiz') {
+				// A teljes lecke kvíz gomb a teljes szöveg nézet alján van megjelölve:
+				// a léptetős összegzés csak végigjátszás után létezik, az ugrás oda nem megbízható.
+				viewMode = 'full';
+			} else if (step.id === 'section-quiz') {
+				viewMode = 'guided';
 				const qIdx = steps.findIndex((s) => s.kind === 'quiz');
 				if (qIdx >= 0) stepIdx = qIdx;
-			} else if (step.id === 'lesson-quiz') {
-				stepIdx = Math.max(0, steps.length - 1);
 			} else {
+				viewMode = 'guided';
 				stepIdx = 0;
 			}
 		},
@@ -373,7 +376,7 @@
 		{/each}
 
 		{#if allQuestions.length > 0}
-			<section class="rounded-3xl border border-stone-200 bg-white p-5 dark:border-white/10 dark:bg-stone-900">
+			<section data-tutorial="lesson-quiz" class="rounded-3xl border border-stone-200 bg-white p-5 dark:border-white/10 dark:bg-stone-900">
 				<div class="flex flex-wrap items-center justify-between gap-3">
 					<div class="min-w-0">
 						<h2 class="font-display text-[17px] font-extrabold tracking-tight text-ink-900 dark:text-white">
