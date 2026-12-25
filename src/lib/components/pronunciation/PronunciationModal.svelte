@@ -3,8 +3,10 @@
 	import { untrack } from 'svelte';
 	import {
 		AlertTriangle,
+		Check,
 		LoaderCircle,
 		Mic,
+		Pause,
 		Play,
 		RotateCcw,
 		Square,
@@ -21,6 +23,7 @@
 		ScoreColor,
 		StressResult,
 		TargetSyllable,
+		VadStream,
 		WordCheckResult
 	} from 'phoneme-engine';
 	import { alignWordGraphemes } from 'phoneme-engine/core';
@@ -37,6 +40,9 @@
 	import {
 		createStableMicRecorder,
 		formatMicErrorHu,
+		isMicPermissionError,
+		type HandsFreePhase,
+		type HandsFreeUtterance,
 		type StableMicRecorder
 	} from '$lib/pronunciation/mic-recorder';
 	import {
@@ -46,13 +52,18 @@
 	} from '$lib/pronunciation/own-audio-player';
 	import {
 		canUseLiveTracking,
+		createVadStreamWithPhonemeCoach,
 		ensurePhonemeLanguage,
 		isFatalCoachError,
 		isPhonemeLangLoaded,
+		loadPronunciationRecordMode,
+		preprocessAudioForScoring,
 		resetPhonemeCoach,
+		savePronunciationRecordMode,
 		schedulePhonemeCoachRelease,
 		scoreWithPhonemeCoach,
-		startLiveWithPhonemeCoach
+		startLiveWithPhonemeCoach,
+		type PronunciationRecordMode
 	} from '$lib/pronunciation/phoneme-coach';
 	import { speakWithPiper, stopPiperPlayback } from '$lib/pronunciation/piper-tts';
 	import { speechLangForPhonemeLang } from '$lib/pronunciation/piper-voices';
@@ -66,11 +77,17 @@
 
 	const BASE_RECORD_MS = 8000;
 	const MAX_SENTENCE_RECORD_MS = 30000;
-	const AUTO_STOP_LIVE_DONE_SILENCE_MS = 900;
+	const AUTO_STOP_WORD_SILENCE_MS = 700;
+	const AUTO_STOP_SENTENCE_SILENCE_MS = 1350;
+	const AUTO_STOP_LIVE_DONE_SILENCE_MS = 700;
 	const AUTO_STOP_MIN_RMS = 0.014;
 	const AUTO_STOP_MAX_RMS = 0.05;
 	const LIVE_SLOW_FEED_MS = 1200;
 	const LIVE_HARD_SLOW_FEED_MS = 2000;
+	const POST_SCORE_RESUME_MS = 900;
+	const POST_PLAYBACK_RESUME_MS = 450;
+	const FALSE_TRIGGER_WINDOW_MS = 25_000;
+	const FALSE_TRIGGER_THRESHOLD = 3;
 	const BAR_WEIGHTS = [0.55, 0.85, 1.0, 0.8, 0.5];
 
 	let { open, word, lang = 'en', onClose }: Props = $props();
@@ -78,9 +95,20 @@
 	let coach: PhonemeCoach | null = null;
 	let mic: StableMicRecorder | null = null;
 	let activeLive: LiveSession | null = null;
+	let activeVad: VadStream | null = null;
 	let liveFeedChain: Promise<void> = Promise.resolve();
 	let liveSeq = 0;
 	let recordSessionSeq = 0;
+	let handsFreeSeq = 0;
+	let vadFallbackToRms = false;
+	let falseTriggerTimes: number[] = [];
+
+	let recordMode = $state<PronunciationRecordMode>(loadPronunciationRecordMode());
+	let handsFreePhase = $state<HandsFreePhase>('idle');
+	let handsFreePausedByUser = $state(false);
+	let needsMicGesture = $state(false);
+	let noisySuggestion = $state(false);
+	let vadEngine = $state<'silero' | 'rms' | null>(null);
 
 	let loading = $state(false);
 	let coachReady = $state(false);
@@ -115,17 +143,26 @@
 	let pendingLevel = 0;
 	let recordStartedAt = 0;
 	let recordTimer: ReturnType<typeof setInterval> | null = null;
+	let autoResumeTimer: ReturnType<typeof setTimeout> | null = null;
 
 	let ready = $derived(!loading && coachReady && !initFailed);
 	let canClose = $derived(!scoring);
+	let isAutoMode = $derived(recordMode === 'auto');
+	let isListeningOrSpeaking = $derived(
+		recording || handsFreePhase === 'listening' || handsFreePhase === 'speaking'
+	);
 
-	// A phoneme-engine most már natívan kezeli a teljes mondatokat (számokkal, kötőjelekkel, elíziókkal).
+	// A phoneme-engine natívan kezeli a teljes mondatokat (számokkal, kötőjelekkel, elíziókkal).
 	let targetWords = $derived(wordCheck?.target.words ?? []);
 	let isMultiWord = $derived(
 		result ? (result.words?.length ?? 0) > 1 : targetWords.length > 1
 	);
 	let effectiveWordCount = $derived(
-		Math.max(targetWords.length, result?.words?.length ?? 0, word.trim().split(/\s+/).filter(Boolean).length)
+		Math.max(
+			targetWords.length,
+			result?.words?.length ?? 0,
+			word.trim().split(/\s+/).filter(Boolean).length
+		)
 	);
 	let maxRecordMs = $derived(
 		effectiveWordCount <= 1
@@ -293,6 +330,18 @@
 		return 'bg-red-500/15 text-red-700 dark:text-red-300';
 	}
 
+	function isAllWordsDetected(state: LiveState | null): boolean {
+		if (!state || state.words.length === 0) return false;
+		return state.words.every((w) => w.status === 'spoken' || w.status === 'correct');
+	}
+
+	function clearAutoResumeTimer() {
+		if (autoResumeTimer !== null) {
+			clearTimeout(autoResumeTimer);
+			autoResumeTimer = null;
+		}
+	}
+
 	function stopRecordTimers() {
 		if (recordTimer) {
 			clearInterval(recordTimer);
@@ -327,13 +376,28 @@
 		}
 	}
 
-	function cancelRecording() {
+	function closeVadStream() {
+		const vad = activeVad;
+		activeVad = null;
+		vadEngine = null;
+		if (vad) {
+			void vad.close().catch(() => {});
+		}
+	}
+
+	function cancelRecording(keepVadStream = false) {
 		recordSessionSeq += 1;
+		handsFreeSeq += 1;
+		clearAutoResumeTimer();
 		stopRecordTimers();
 		mic?.cancel();
 		cancelLiveSession();
+		if (!keepVadStream) {
+			closeVadStream();
+		}
 		startingMic = false;
 		recording = false;
+		handsFreePhase = 'idle';
 	}
 
 	function clearFeedback() {
@@ -351,7 +415,7 @@
 		runSeq += 1;
 		scoreSeq += 1;
 		stopAllAudio();
-		cancelRecording();
+		cancelRecording(false);
 		mic?.dispose();
 		onClose();
 	}
@@ -372,17 +436,377 @@
 		}
 	}
 
+	function scheduleLevel(level: number) {
+		pendingLevel = level;
+		if (levelRaf) return;
+		levelRaf = requestAnimationFrame(() => {
+			levelRaf = 0;
+			// Enyhe simítás: felfelé gyorsan, lefelé nyugodtan követi a hangot.
+			micLevel = pendingLevel > micLevel ? pendingLevel : micLevel * 0.65 + pendingLevel * 0.35;
+		});
+	}
+
+	function scheduleHandsFreeResume(delayMs: number, guardMs = 300) {
+		clearAutoResumeTimer();
+		if (!open || recordMode !== 'auto' || handsFreePausedByUser || initFailed) return;
+		const expectedRun = runSeq;
+		autoResumeTimer = setTimeout(() => {
+			autoResumeTimer = null;
+			if (
+				expectedRun !== runSeq ||
+				!open ||
+				recordMode !== 'auto' ||
+				handsFreePausedByUser ||
+				scoring ||
+				ttsBusy ||
+				playingMine ||
+				initFailed
+			) {
+				return;
+			}
+			if (mic?.isHandsFree) {
+				void mic.resumeHandsFree(guardMs);
+			} else {
+				void startHandsFreeListening(expectedRun, false);
+			}
+		}, delayMs);
+	}
+
+	function registerFalseTrigger() {
+		const now = performance.now();
+		falseTriggerTimes = [...falseTriggerTimes.filter((t) => now - t <= FALSE_TRIGGER_WINDOW_MS), now];
+		if (falseTriggerTimes.length >= FALSE_TRIGGER_THRESHOLD) {
+			noisySuggestion = true;
+		}
+	}
+
+	/**
+	 * Kéz nélküli Silero VAD v5 figyelés indítása (650 ms pre-roll gyűrűpufferrel,
+	 * automatikus RMS tartalékkal és élő mondatkövetéssel erős eszközökön).
+	 */
+	async function startHandsFreeListening(expectedRun = runSeq, fromUserGesture = false) {
+		if (
+			!browser ||
+			!open ||
+			recordMode !== 'auto' ||
+			loading ||
+			scoring ||
+			initFailed ||
+			!coach ||
+			!mic
+		) {
+			return;
+		}
+		if (ttsBusy || playingMine) return;
+
+		clearAutoResumeTimer();
+		cancelLiveSession();
+		const myHfSeq = ++handsFreeSeq;
+		const useLive = targetWords.length >= 2 && canUseLiveTracking();
+		const currentPhrase = word.trim();
+		const currentLang = lang;
+		const currentTarget = wordCheck?.target;
+		const limitMs = maxRecordMs;
+		let slowFeedCount = 0;
+		let liveStarting = false;
+
+		handsFreePausedByUser = false;
+		needsMicGesture = false;
+		errorMsg = null;
+		startingMic = true;
+
+		try {
+			if (!activeVad && !vadFallbackToRms) {
+				try {
+					activeVad = await createVadStreamWithPhonemeCoach({
+						positiveSpeechThreshold: 0.5,
+						negativeSpeechThreshold: 0.35,
+						minSpeechMs: 96,
+						minSilenceMs: 550
+					});
+					vadEngine = 'silero';
+				} catch {
+					// Offline régi gyorsítótár vagy hiányzó VAD fájl: az adaptív RMS VAD átveszi.
+					vadEngine = 'rms';
+				}
+			} else if (vadFallbackToRms) {
+				vadEngine = 'rms';
+			}
+
+			if (myHfSeq !== handsFreeSeq || expectedRun !== runSeq || !open || recordMode !== 'auto') {
+				startingMic = false;
+				return;
+			}
+
+			await mic.startHandsFree({
+				vad: activeVad,
+				preRollMs: 650,
+				minUtteranceSpeechMs: 150,
+				maxSpeechMs: limitMs,
+				idlePauseMs: 60_000,
+				getAutoStopSilenceMs: () => {
+					if (effectiveWordCount <= 1) return AUTO_STOP_WORD_SILENCE_MS;
+					if (activeLive && isAllWordsDetected(liveState)) return AUTO_STOP_LIVE_DONE_SILENCE_MS;
+					return AUTO_STOP_SENTENCE_SILENCE_MS;
+				},
+				onLevel: (sample) => {
+					if (myHfSeq !== handsFreeSeq) return;
+					scheduleLevel(sample.level);
+				},
+				onPhaseChange: (phase) => {
+					if (myHfSeq !== handsFreeSeq) return;
+					handsFreePhase = phase;
+					recording = phase === 'speaking';
+					if (phase !== 'speaking') {
+						cancelLiveSession();
+						liveStarting = false;
+						slowFeedCount = 0;
+					}
+				},
+				onSpeechStart: async (preRoll16k) => {
+					if (myHfSeq !== handsFreeSeq || !useLive || liveStarting || activeLive) return;
+					liveStarting = true;
+					const speechLiveSeq = ++liveSeq;
+					try {
+						const sess = await startLiveWithPhonemeCoach(currentPhrase, currentLang, {
+							target: currentTarget,
+							intervalMs: 220,
+							budget: 0.3,
+							useVad: false
+						});
+						if (myHfSeq !== handsFreeSeq || speechLiveSeq !== liveSeq || handsFreePhase !== 'speaking') {
+							void sess.cancel().catch(() => {});
+							return;
+						}
+						activeLive = sess;
+						liveState = sess.initialState;
+						if (preRoll16k.length > 0) {
+							const nextState = await sess.feed(preRoll16k);
+							if (myHfSeq === handsFreeSeq && speechLiveSeq === liveSeq && activeLive === sess) {
+								liveState = nextState;
+							}
+						}
+					} catch {
+						// Ha az élő követés nem indul el, a végső pontozás ugyanúgy lefut.
+					} finally {
+						liveStarting = false;
+					}
+				},
+				onSpeechChunk: async (chunk16k) => {
+					if (myHfSeq !== handsFreeSeq || !activeLive) return;
+					const sess = activeLive;
+					const t0 = performance.now();
+					try {
+						const nextState = await sess.feed(chunk16k);
+						const tookMs = performance.now() - t0;
+						if (myHfSeq !== handsFreeSeq || activeLive !== sess) return;
+						liveState = nextState;
+						if (tookMs >= LIVE_SLOW_FEED_MS) slowFeedCount += 1;
+						else slowFeedCount = 0;
+						if (tookMs >= LIVE_HARD_SLOW_FEED_MS || slowFeedCount >= 2) {
+							cancelLiveSession();
+						}
+					} catch {
+						// Átmeneti élő követési hiba nem szakítja meg a felvételt.
+					}
+				},
+				onUtterance: (utterance) => {
+					if (myHfSeq !== handsFreeSeq || expectedRun !== runSeq) return;
+					void scoreHandsFreeUtterance(utterance, expectedRun);
+				},
+				onFalseTrigger: () => {
+					if (myHfSeq !== handsFreeSeq) return;
+					cancelLiveSession();
+					registerFalseTrigger();
+				},
+				onVadFallback: (reason) => {
+					if (myHfSeq !== handsFreeSeq) return;
+					vadEngine = 'rms';
+					if (reason === 'slow') {
+						vadFallbackToRms = true;
+						const vad = activeVad;
+						activeVad = null;
+						if (vad) void vad.close().catch(() => {});
+					}
+				},
+				onIdlePause: () => {
+					if (myHfSeq !== handsFreeSeq) return;
+					stopRecordTimers();
+					cancelLiveSession();
+					recording = false;
+					handsFreePhase = 'paused';
+					handsFreePausedByUser = true;
+				},
+				onStreamEnded: () => {
+					if (myHfSeq !== handsFreeSeq) return;
+					stopRecordTimers();
+					cancelLiveSession();
+					recording = false;
+					handsFreePhase = 'paused';
+					handsFreePausedByUser = true;
+				}
+			});
+
+			if (myHfSeq !== handsFreeSeq || expectedRun !== runSeq || !open || recordMode !== 'auto') {
+				mic.cancel();
+				startingMic = false;
+				return;
+			}
+			startingMic = false;
+		} catch (e) {
+			if (myHfSeq !== handsFreeSeq || expectedRun !== runSeq || !open) return;
+			startingMic = false;
+			recording = false;
+			handsFreePhase = 'idle';
+			if (!fromUserGesture && isMicPermissionError(e)) {
+				// Első nyitáskor felhasználói koppintásra lehet szükség a mikrofon engedélyezéséhez.
+				needsMicGesture = true;
+				errorMsg = null;
+				return;
+			}
+			needsMicGesture = isMicPermissionError(e);
+			errorMsg = formatMicErrorHu(e);
+		}
+	}
+
+	async function scoreHandsFreeUtterance(utterance: HandsFreeUtterance, expectedRun: number) {
+		if (scoring || !coach || !mic || expectedRun !== runSeq) return;
+		const myScoreSeq = ++scoreSeq;
+		const currentWord = word.trim();
+		const currentLang = lang;
+		const target = wordCheck?.target;
+
+		clearAutoResumeTimer();
+		cancelLiveSession();
+		recording = false;
+		scoring = true;
+		errorMsg = null;
+		noticeMsg = null;
+
+		try {
+			await mic.flushPending();
+			if (myScoreSeq !== scoreSeq || expectedRun !== runSeq) return;
+
+			const prepared = await preprocessAudioForScoring(utterance.rawPcm16k, {
+				useSilero: vadEngine !== 'rms' && !vadFallbackToRms
+			});
+			if (myScoreSeq !== scoreSeq || expectedRun !== runSeq) return;
+
+			if (prepared.noSpeech) {
+				registerFalseTrigger();
+				noticeMsg =
+					prepared.rawPeak < 0.015
+						? 'Nem hallottam beszédet. Beszélj kicsit közelebb a mikrofonhoz!'
+						: effectiveWordCount > 1
+							? 'Túl rövid volt a megszólalás. Mondd ki nyugodtan a teljes mondatot!'
+							: 'Túl rövid volt a megszólalás. Mondd ki nyugodtan a teljes szót!';
+				return;
+			}
+
+			lastAudio = prepared.audio;
+			lowVolume = prepared.lowVolumeWarning;
+			clipping = prepared.clipping || utterance.clipping;
+			falseTriggerTimes = [];
+
+			const scored = await scoreWithPhonemeCoach(prepared.audio, currentWord, currentLang, {
+				skipPreprocess: true,
+				target
+			});
+			if (myScoreSeq !== scoreSeq || expectedRun !== runSeq) return;
+			// A motor időnként üres szómezőt ad vissza: ilyenkor a gyakorolt kifejezést írjuk be helyette.
+			result =
+				scored.word?.trim() && scored.word !== 'undefined'
+					? scored
+					: { ...scored, word: currentWord };
+			selectedSegIndex = null;
+		} catch (e) {
+			if (myScoreSeq !== scoreSeq || expectedRun !== runSeq) return;
+			if (isFatalCoachError(e)) {
+				resetPhonemeCoach();
+				closeVadStream();
+				coach = null;
+				coachReady = false;
+				initFailed = true;
+			}
+			errorMsg = e instanceof Error ? e.message : 'Nem sikerült kiértékelni a kiejtést.';
+		} finally {
+			if (myScoreSeq === scoreSeq) {
+				scoring = false;
+				if (
+					expectedRun === runSeq &&
+					open &&
+					recordMode === 'auto' &&
+					!initFailed &&
+					!handsFreePausedByUser &&
+					!ttsBusy &&
+					!playingMine
+				) {
+					scheduleHandsFreeResume(POST_SCORE_RESUME_MS, 250);
+				}
+			}
+		}
+	}
+
+	async function pauseHandsFreeByUser() {
+		handsFreePausedByUser = true;
+		clearAutoResumeTimer();
+		cancelLiveSession();
+		recording = false;
+		if (mic?.isHandsFree) {
+			await mic.pauseHandsFree();
+		}
+		mic?.cancel();
+		stopRecordTimers();
+		handsFreePhase = 'paused';
+	}
+
+	async function resumeHandsFreeByUser() {
+		handsFreePausedByUser = false;
+		needsMicGesture = false;
+		noisySuggestion = false;
+		falseTriggerTimes = [];
+		errorMsg = null;
+		noticeMsg = null;
+		stopAllAudio();
+		if (mic?.isHandsFree) {
+			await mic.resumeHandsFree(150);
+		} else {
+			await startHandsFreeListening(runSeq, true);
+		}
+	}
+
+	function switchRecordMode(next: PronunciationRecordMode) {
+		if (scoring || recordMode === next) return;
+		recordMode = next;
+		savePronunciationRecordMode(next);
+		noisySuggestion = false;
+		needsMicGesture = false;
+		handsFreePausedByUser = false;
+		falseTriggerTimes = [];
+		errorMsg = null;
+		noticeMsg = null;
+
+		cancelRecording(false);
+		if (next === 'auto' && ready && open) {
+			void startHandsFreeListening(runSeq, true);
+		}
+	}
+
 	async function initForWord(targetWord: string, targetLang: Lang) {
 		if (!browser || !targetWord.trim()) return;
 		const seq = ++runSeq;
 		scoreSeq += 1;
 		stopAllAudio();
-		cancelRecording();
+		cancelRecording(true);
 		clearFeedback();
 		lastAudio = null;
 		wordCheck = null;
 		initFailed = false;
 		coachReady = false;
+		needsMicGesture = false;
+		handsFreePausedByUser = false;
+		noisySuggestion = false;
+		falseTriggerTimes = [];
 		lastProgressAt = 0;
 		lastProgressPct = -1;
 		lastProgressPhase = '';
@@ -406,7 +830,6 @@
 			if (seq !== runSeq) return;
 			coach = loadedCoach;
 			if (!mic) mic = createStableMicRecorder();
-			// A frissített phoneme-engine natívan kezeli a teljes mondatokat, számokat, kötőjeleket és elíziókat.
 			const phrase = targetWord.trim();
 			const checked = await loadedCoach.checkWord(phrase, targetLang);
 			if (seq !== runSeq) return;
@@ -414,6 +837,10 @@
 			coachReady = true;
 			loading = false;
 			loadProgress = null;
+
+			if (recordMode === 'auto' && open) {
+				void startHandsFreeListening(seq, false);
+			}
 		} catch (e) {
 			if (seq !== runSeq) return;
 			if (isFatalCoachError(e)) resetPhonemeCoach();
@@ -436,7 +863,7 @@
 				scoreSeq += 1;
 				schedulePhonemeCoachRelease();
 				stopAllAudio();
-				cancelRecording();
+				cancelRecording(false);
 				mic?.dispose();
 				return;
 			}
@@ -444,17 +871,7 @@
 		});
 	});
 
-	function scheduleLevel(level: number) {
-		pendingLevel = level;
-		if (levelRaf) return;
-		levelRaf = requestAnimationFrame(() => {
-			levelRaf = 0;
-			// Enyhe simítás: felfelé gyorsan, lefelé nyugodtan követi a hangot.
-			micLevel = pendingLevel > micLevel ? pendingLevel : micLevel * 0.65 + pendingLevel * 0.35;
-		});
-	}
-
-	async function finishAndScore() {
+	async function finishAndScoreManual() {
 		if (!recording || scoring || !coach || !mic) return;
 		const myScoreSeq = ++scoreSeq;
 		const currentWord = word.trim();
@@ -474,17 +891,21 @@
 		noticeMsg = null;
 
 		try {
-			const rec = await mic.stop();
-			// Várjuk meg a folyamatban lévő élő követés végét, majd zárjuk le a munkamenetet.
+			const rec = await mic.stop({ skipTrim: true });
 			await pendingFeed.catch(() => {});
 			if (liveToStop) {
 				await liveToStop.cancel().catch(() => {});
 			}
 			if (myScoreSeq !== scoreSeq || rec.cancelled) return;
 
-			if (rec.noSpeech) {
+			const prepared = await preprocessAudioForScoring(rec.audio, {
+				useSilero: !vadFallbackToRms
+			});
+			if (myScoreSeq !== scoreSeq) return;
+
+			if (prepared.noSpeech) {
 				noticeMsg =
-					rec.rawPeak < 0.015
+					prepared.rawPeak < 0.015
 						? 'Nem hallottam beszédet. Ellenőrizd a mikrofont, és beszélj kicsit hangosabban!'
 						: effectiveWordCount > 1
 							? 'Túl rövid volt a felvétel. Mondd ki nyugodtan a teljes mondatot, majd állítsd le!'
@@ -492,23 +913,25 @@
 				return;
 			}
 
-			lastAudio = rec.audio;
-			lowVolume = rec.lowVolumeWarning;
-			clipping = rec.clipping;
+			lastAudio = prepared.audio;
+			lowVolume = prepared.lowVolumeWarning;
+			clipping = prepared.clipping;
 
-			const scored = await scoreWithPhonemeCoach(rec.audio, currentWord, currentLang, {
+			const scored = await scoreWithPhonemeCoach(prepared.audio, currentWord, currentLang, {
 				skipPreprocess: true,
 				target
 			});
 			if (myScoreSeq !== scoreSeq) return;
-			// A motor időnként üres szómezőt ad vissza: ilyenkor a gyakorolt kifejezést írjuk be helyette.
 			result =
-				scored.word?.trim() && scored.word !== 'undefined' ? scored : { ...scored, word: currentWord };
+				scored.word?.trim() && scored.word !== 'undefined'
+					? scored
+					: { ...scored, word: currentWord };
 			selectedSegIndex = null;
 		} catch (e) {
 			if (myScoreSeq !== scoreSeq) return;
 			if (isFatalCoachError(e)) {
 				resetPhonemeCoach();
+				closeVadStream();
 				coach = null;
 				coachReady = false;
 				initFailed = true;
@@ -521,13 +944,12 @@
 		}
 	}
 
-	async function toggleMic() {
+	async function toggleManualMic() {
 		if (loading || scoring || startingMic || initFailed || !coach || !mic) return;
 		errorMsg = null;
 		noticeMsg = null;
 
 		if (!recording) {
-			// A hangszóróból jövő példa vagy visszajátszás ne kerülhessen be a felvételbe.
 			const seqAtStart = runSeq;
 			const useLive = targetWords.length >= 2 && canUseLiveTracking();
 			const myLiveSeq = ++liveSeq;
@@ -546,15 +968,10 @@
 			liveState = null;
 			startingMic = true;
 
-			const isAllWordsDetected = (state: LiveState | null): boolean => {
-				if (!state || state.words.length === 0) return false;
-				return state.words.every((w) => w.status === 'spoken' || w.status === 'correct');
-			};
-
 			const triggerAutoStop = () => {
 				if (autoStopTriggered || !recording || myRecordSeq !== recordSessionSeq) return;
 				autoStopTriggered = true;
-				void finishAndScore();
+				void finishAndScoreManual();
 			};
 
 			const handleLevelAndAutoStop = (sample: {
@@ -565,11 +982,9 @@
 				scheduleLevel(sample.level);
 				if (autoStopTriggered || !recording || myRecordSeq !== recordSessionSeq) return;
 
-				// Csak a halk ablakokból frissítjük a háttérzajszintet, hogy a beszéd ne tolja fel.
 				if (sample.rms < 0.025) {
 					noiseFloor = noiseFloor * 0.9 + sample.rms * 0.1;
 				}
-				// Automatikus leállítás kizárólag aktív élő követésnél, ha már minden szót érzékelt.
 				if (!activeLive || !isAllWordsDetected(liveState)) {
 					silenceMs = 0;
 					return;
@@ -600,8 +1015,6 @@
 										const tookMs = performance.now() - t0;
 										if (myLiveSeq !== liveSeq || activeLive !== sess) return;
 										liveState = nextState;
-										// Futásidejű lassulásvédelem: ha az eszközön túl lassú a live követés,
-										// leállítjuk a felvétel közbeni elemzést, és marad az automatikus csend-leállítás.
 										if (tookMs >= LIVE_SLOW_FEED_MS) slowFeedCount += 1;
 										else slowFeedCount = 0;
 										if (tookMs >= LIVE_HARD_SLOW_FEED_MS || slowFeedCount >= 2) {
@@ -657,16 +1070,30 @@
 			return;
 		}
 
-		await finishAndScore();
+		await finishAndScoreManual();
+	}
+
+	async function pauseMicForPlayback() {
+		clearAutoResumeTimer();
+		if (recordMode === 'auto' && mic?.isHandsFree) {
+			cancelLiveSession();
+			recording = false;
+			await mic.pauseHandsFree();
+		} else {
+			cancelRecording(true);
+		}
 	}
 
 	async function playReference() {
 		if (!browser || !word.trim()) return;
 		if (ttsBusy) {
 			stopAllAudio();
+			if (recordMode === 'auto' && !handsFreePausedByUser && !scoring) {
+				scheduleHandsFreeResume(POST_PLAYBACK_RESUME_MS, 250);
+			}
 			return;
 		}
-		cancelRecording();
+		await pauseMicForPlayback();
 		stopOwnAudioPlayback();
 		mineSeq += 1;
 		playingMine = false;
@@ -689,6 +1116,9 @@
 			if (myTtsSeq === ttsSeq) {
 				ttsBusy = false;
 				ttsPct = null;
+				if (open && recordMode === 'auto' && !handsFreePausedByUser && !scoring && !playingMine) {
+					scheduleHandsFreeResume(POST_PLAYBACK_RESUME_MS, 300);
+				}
 			}
 		}
 	}
@@ -700,9 +1130,12 @@
 			stopOwnAudioPlayback();
 			playingMine = false;
 			playingWordIdx = null;
+			if (recordMode === 'auto' && !handsFreePausedByUser && !scoring) {
+				scheduleHandsFreeResume(POST_PLAYBACK_RESUME_MS, 250);
+			}
 			return;
 		}
-		cancelRecording();
+		await pauseMicForPlayback();
 		ttsSeq += 1;
 		stopPiperPlayback();
 		ttsBusy = false;
@@ -721,6 +1154,9 @@
 			if (myMineSeq === mineSeq) {
 				playingMine = false;
 				playingWordIdx = null;
+				if (open && recordMode === 'auto' && !handsFreePausedByUser && !scoring && !ttsBusy) {
+					scheduleHandsFreeResume(POST_PLAYBACK_RESUME_MS, 300);
+				}
 			}
 		}
 	}
@@ -729,21 +1165,41 @@
 		selectedSegIndex = selectedSegIndex === idx ? null : idx;
 	}
 
+	function onVisibilityChange() {
+		if (!open || !browser) return;
+		if (document.hidden && recordMode === 'auto' && mic?.isHandsFree) {
+			void pauseHandsFreeByUser();
+		}
+	}
+
 	// Az Escape kezelését a Drawer végzi (a canClose-on keresztül a pontozás ideje alatt nem zárható).
 	function onWindowKeydown(e: KeyboardEvent) {
 		if (!open) return;
 		if (e.key === ' ' && !e.repeat) {
 			const t = e.target as HTMLElement | null;
-			if (t && (t.tagName === 'BUTTON' || t.tagName === 'A' || t.tagName === 'INPUT' || t.tagName === 'TEXTAREA')) {
+			if (
+				t &&
+				(t.tagName === 'BUTTON' ||
+					t.tagName === 'A' ||
+					t.tagName === 'INPUT' ||
+					t.tagName === 'TEXTAREA')
+			) {
 				return;
 			}
 			e.preventDefault();
-			void toggleMic();
+			if (recordMode === 'manual') {
+				void toggleManualMic();
+			} else if (handsFreePhase === 'speaking') {
+				void mic?.forceFinishUtterance();
+			} else if (handsFreePausedByUser || needsMicGesture) {
+				void resumeHandsFreeByUser();
+			}
 		}
 	}
 </script>
 
 <svelte:window onkeydown={onWindowKeydown} />
+<svelte:document onvisibilitychange={onVisibilityChange} />
 
 <!-- A kiejtésgyakorló Drawer, mint a többi felugró; portálba téve, hogy a kvízablak (z-80) felett is megnyíljon. -->
 <div use:portal class="relative z-[110]">
@@ -754,9 +1210,46 @@
 		onClose={close}
 		canClose={() => canClose}
 	>
+		{#snippet actions()}
+			<div
+				role="group"
+				aria-label="Felvételi mód"
+				class="inline-flex shrink-0 items-center rounded-full bg-stone-100 p-0.5 text-[11px] font-extrabold dark:bg-white/10"
+			>
+				<button
+					type="button"
+					disabled={scoring}
+					aria-pressed={isAutoMode}
+					onclick={() => switchRecordMode('auto')}
+					class={[
+						'rounded-full px-2.5 py-1 transition disabled:opacity-50',
+						isAutoMode
+							? 'bg-white text-ink-900 shadow-xs dark:bg-stone-800 dark:text-white'
+							: 'text-stone-500 hover:text-ink-900 dark:text-stone-400 dark:hover:text-white'
+					]}
+				>
+					Auto
+				</button>
+				<button
+					type="button"
+					disabled={scoring}
+					aria-pressed={!isAutoMode}
+					onclick={() => switchRecordMode('manual')}
+					class={[
+						'rounded-full px-2.5 py-1 transition disabled:opacity-50',
+						!isAutoMode
+							? 'bg-white text-ink-900 shadow-xs dark:bg-stone-800 dark:text-white'
+							: 'text-stone-500 hover:text-ink-900 dark:text-stone-400 dark:hover:text-white'
+					]}
+				>
+					Kézi
+				</button>
+			</div>
+		{/snippet}
+
 		<div class="relative flex flex-col">
 			<div class="flex flex-col overflow-y-auto text-center" aria-live="polite">
-				<div class="m-auto w-full pt-2 pb-28">
+				<div class={['m-auto w-full pt-2', isAutoMode ? 'pb-24' : 'pb-28']}>
 					{#if recording && liveState && liveState.words.length > 1}
 						<p class={['font-display flex flex-wrap items-baseline justify-center gap-x-2 gap-y-1 font-extrabold tracking-tight', wordFontClass]}>
 							{#each liveState.words as lw, wi (`live-${wi}-${lw.text}`)}
@@ -1013,7 +1506,6 @@
 								<span>Túl hangos volt a felvétel - lépj kicsit távolabb a mikrofontól!</span>
 							</p>
 						{/if}
-
 					{/if}
 
 					{#if noticeMsg}
@@ -1040,40 +1532,163 @@
 			</div>
 
 			<div class="pointer-events-none absolute inset-x-0 bottom-0">
-				<div aria-hidden="true" class="h-12 bg-gradient-to-b from-transparent to-white dark:to-stone-900"></div>
+				<div aria-hidden="true" class="h-10 bg-gradient-to-b from-transparent to-white dark:to-stone-900"></div>
 				<div class="pointer-events-auto flex flex-col items-center bg-white pb-2 dark:bg-stone-900">
-				{#if recording}
-					<div class="mb-2.5 flex h-4 items-center gap-0.5" aria-hidden="true">
-						{#each BAR_WEIGHTS as w, i (i)}
-							{@const h = Math.max(20, Math.min(100, Math.round(micLevel * w * 130)))}
-							<span
-								class="w-1 rounded-full bg-red-500 transition-[height] duration-75 motion-reduce:transition-none"
-								style:height={`${h}%`}
-							></span>
-						{/each}
-					</div>
-				{/if}
+					{#if isAutoMode}
+						{#if noisySuggestion && !scoring}
+							<div class="mb-2 flex items-center gap-2 rounded-full bg-amber-50 px-3 py-1 text-[11px] font-semibold text-amber-800 dark:bg-amber-500/15 dark:text-amber-300">
+								<span>Zajos a környezet?</span>
+								<button
+									type="button"
+									onclick={() => switchRecordMode('manual')}
+									class="font-extrabold underline underline-offset-2 hover:opacity-80"
+								>
+									Válts kézi módra
+								</button>
+							</div>
+						{/if}
 
-				<button
-					type="button"
-					disabled={loading || scoring || startingMic || initFailed || (!ready && !recording)}
-					onclick={() => void toggleMic()}
-					aria-label={recording ? 'Felvétel vége' : startingMic ? 'Mikrofon indítása' : 'Felvétel kezdése'}
-					class={[
-						'grid size-16 place-items-center rounded-full text-white shadow-lg transition active:scale-95 disabled:opacity-45 motion-reduce:transition-none',
-						recording
-							? 'bg-red-500 shadow-red-500/35 hover:bg-red-600'
-							: 'bg-brand-600 shadow-brand-600/30 hover:bg-brand-700 dark:bg-brand-500 dark:hover:bg-brand-400'
-					]}
-				>
-					{#if scoring || startingMic}
-						<LoaderCircle size={26} class="animate-spin" aria-hidden="true" />
-					{:else if recording}
-						<Square size={22} fill="currentColor" aria-hidden="true" />
+						{#if loading || initFailed}
+							<!-- Betöltés vagy indítási hiba közben nincs alsó vezérlő. -->
+						{:else if scoring}
+							<div class="inline-flex h-11 items-center gap-2 rounded-full bg-stone-100 px-4 text-[13px] font-bold text-stone-600 dark:bg-white/10 dark:text-stone-200">
+								<LoaderCircle size={16} class="animate-spin text-brand-500" aria-hidden="true" />
+								<span>Kiejtés elemzése…</span>
+							</div>
+						{:else if needsMicGesture}
+							<button
+								type="button"
+								onclick={() => void resumeHandsFreeByUser()}
+								class="inline-flex h-11 items-center gap-2 rounded-full bg-brand-600 px-5 text-[13px] font-extrabold text-white shadow-md shadow-brand-600/25 transition hover:bg-brand-700 active:scale-95 dark:bg-brand-500 dark:hover:bg-brand-400"
+							>
+								<Mic size={16} aria-hidden="true" />
+								<span>Mikrofon engedélyezése</span>
+							</button>
+						{:else if handsFreePausedByUser || (!startingMic && handsFreePhase === 'idle' && !ttsBusy && !playingMine)}
+							<button
+								type="button"
+								onclick={() => void resumeHandsFreeByUser()}
+								class="inline-flex h-11 items-center gap-2 rounded-full bg-brand-600 px-5 text-[13px] font-extrabold text-white shadow-md shadow-brand-600/25 transition hover:bg-brand-700 active:scale-95 dark:bg-brand-500 dark:hover:bg-brand-400"
+							>
+								<Mic size={16} aria-hidden="true" />
+								<span>Figyelés folytatása</span>
+							</button>
+						{:else if ttsBusy || playingMine}
+							<div class="inline-flex h-11 items-center gap-2 rounded-full bg-stone-100 px-4 text-[13px] font-bold text-stone-500 dark:bg-white/10 dark:text-stone-300">
+								<Volume2 size={15} class="text-brand-500" aria-hidden="true" />
+								<span>Lejátszás közben szünetel…</span>
+							</div>
+						{:else if startingMic}
+							<div class="inline-flex h-11 items-center gap-2 rounded-full bg-stone-100 px-4 text-[13px] font-bold text-stone-500 dark:bg-white/10 dark:text-stone-300">
+								<LoaderCircle size={15} class="animate-spin text-brand-500" aria-hidden="true" />
+								<span>Mikrofon indítása…</span>
+							</div>
+						{:else}
+							{#if isListeningOrSpeaking}
+								<div class="mb-2 flex h-4 items-center gap-0.5" aria-hidden="true">
+									{#each BAR_WEIGHTS as w, i (i)}
+										{@const h = Math.max(
+											22,
+											Math.min(100, Math.round(micLevel * w * (handsFreePhase === 'speaking' ? 145 : 115)))
+										)}
+										<span
+											class={[
+												'w-1 rounded-full transition-[height,background-color] duration-75 motion-reduce:transition-none',
+												handsFreePhase === 'speaking'
+													? 'bg-red-500'
+													: 'bg-emerald-500/80 dark:bg-emerald-400/80'
+											]}
+											style:height={`${h}%`}
+										></span>
+									{/each}
+								</div>
+							{/if}
+
+							<div
+								class={[
+									'inline-flex h-11 items-center gap-2.5 rounded-full border px-4 text-[13px] font-bold transition-colors',
+									handsFreePhase === 'speaking'
+										? 'border-red-200 bg-red-50 text-red-700 dark:border-red-500/30 dark:bg-red-500/15 dark:text-red-300'
+										: 'border-stone-200 bg-stone-50 text-ink-700 dark:border-white/10 dark:bg-white/5 dark:text-stone-200'
+								]}
+							>
+								<span
+									aria-hidden="true"
+									class={[
+										'size-2 rounded-full',
+										handsFreePhase === 'speaking'
+											? 'animate-pulse bg-red-500'
+											: handsFreePhase === 'listening'
+												? 'animate-pulse bg-emerald-500'
+												: 'bg-stone-400 dark:bg-stone-500'
+									]}
+								></span>
+								<span>
+									{#if handsFreePhase === 'speaking'}
+										Beszéd észlelve…
+									{:else if handsFreePhase === 'listening'}
+										Hallgatlak… Mondd ki!
+									{:else}
+										Újrafigyelés…
+									{/if}
+								</span>
+
+								{#if handsFreePhase === 'speaking'}
+									<button
+										type="button"
+										onclick={() => void mic?.forceFinishUtterance()}
+										aria-label="Felvétel azonnali lezárása"
+										class="ml-1 inline-flex h-7 items-center gap-1 rounded-full bg-red-600 px-2.5 text-[11px] font-extrabold text-white transition hover:bg-red-700 active:scale-95"
+									>
+										<Check size={12} strokeWidth={3} aria-hidden="true" /> Kész
+									</button>
+								{:else}
+									<button
+										type="button"
+										onclick={() => void pauseHandsFreeByUser()}
+										aria-label="Figyelés szüneteltetése"
+										title="Figyelés szüneteltetése"
+										class="ml-0.5 grid size-7 place-items-center rounded-full text-stone-400 transition hover:bg-stone-200/80 hover:text-ink-900 active:scale-95 dark:text-stone-400 dark:hover:bg-white/10 dark:hover:text-white"
+									>
+										<Pause size={13} aria-hidden="true" />
+									</button>
+								{/if}
+							</div>
+						{/if}
 					{:else}
-						<Mic size={26} aria-hidden="true" />
+						{#if recording}
+							<div class="mb-2.5 flex h-4 items-center gap-0.5" aria-hidden="true">
+								{#each BAR_WEIGHTS as w, i (i)}
+									{@const h = Math.max(20, Math.min(100, Math.round(micLevel * w * 130)))}
+									<span
+										class="w-1 rounded-full bg-red-500 transition-[height] duration-75 motion-reduce:transition-none"
+										style:height={`${h}%`}
+									></span>
+								{/each}
+							</div>
+						{/if}
+
+						<button
+							type="button"
+							disabled={loading || scoring || startingMic || initFailed || (!ready && !recording)}
+							onclick={() => void toggleManualMic()}
+							aria-label={recording ? 'Felvétel vége' : startingMic ? 'Mikrofon indítása' : 'Felvétel kezdése'}
+							class={[
+								'grid size-16 place-items-center rounded-full text-white shadow-lg transition active:scale-95 disabled:opacity-45 motion-reduce:transition-none',
+								recording
+									? 'bg-red-500 shadow-red-500/35 hover:bg-red-600'
+									: 'bg-brand-600 shadow-brand-600/30 hover:bg-brand-700 dark:bg-brand-500 dark:hover:bg-brand-400'
+							]}
+						>
+							{#if scoring || startingMic}
+								<LoaderCircle size={26} class="animate-spin" aria-hidden="true" />
+							{:else if recording}
+								<Square size={22} fill="currentColor" aria-hidden="true" />
+							{:else}
+								<Mic size={26} aria-hidden="true" />
+							{/if}
+						</button>
 					{/if}
-				</button>
 				</div>
 			</div>
 		</div>
