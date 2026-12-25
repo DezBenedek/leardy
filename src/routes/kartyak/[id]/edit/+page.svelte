@@ -221,6 +221,11 @@
 		ensureTrailingEmpty();
 	}
 
+	/** A két oszlop tartalmának felcserélése minden sorban (pl. ha rosszul importálódott). */
+	function swapColumns() {
+		cards = cards.map((c) => ({ ...c, front: c.back, back: c.front }));
+	}
+
 	/** Kitöltött kártyák száma (az üres sor nem számít). */
 	let filledCount = $derived(cards.filter((c) => norm(c.front) || norm(c.back)).length);
 
@@ -620,6 +625,7 @@
 		{onCardKeydown}
 		{onRowFocusOut}
 		onRemoveRow={removeRow}
+		onSwapColumns={swapColumns}
 	/>
 {/if}
 

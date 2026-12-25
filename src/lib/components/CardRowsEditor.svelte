@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { X } from '@lucide/svelte';
+	import { ArrowLeftRight, X } from '@lucide/svelte';
 	import { parsePastedPairs } from '$lib/deck/deck-paste';
 	import { pruneEmptyRows } from '$lib/deck/deck-rows';
 	import { toast } from '$lib/state/toast.svelte';
@@ -104,6 +104,12 @@
 
 	function onRowInput() {
 		if (!disabled) ensureTrailingEmpty();
+	}
+
+	/** A két oszlop tartalmának felcserélése minden sorban (pl. ha rosszul importálódott). */
+	function swapColumns() {
+		if (disabled) return;
+		rows = rows.map((c) => ({ ...c, front: c.back, back: c.front }));
 	}
 
 	/** Beillesztés a vágólapról: "előlap;hátlap" sorok, tabbal vagy |-vonallal is.
@@ -270,11 +276,21 @@
 </script>
 
 <div class="overflow-hidden rounded-[20px] border border-stone-200 bg-white dark:border-white/10 dark:bg-stone-900">
-	<div class="flex items-center gap-1.5 border-b border-stone-100 bg-stone-50 px-2 py-2 dark:border-white/5 dark:bg-white/5" aria-hidden="true">
+	<div class="flex items-center gap-1.5 border-b border-stone-100 bg-stone-50 px-2 py-2 dark:border-white/5 dark:bg-white/5">
 		<span class="grid size-6 shrink-0"></span>
 		<p class="min-w-0 flex-1 text-[11px] font-extrabold tracking-wider text-stone-400 uppercase dark:text-stone-500">
 			{frontLabel}
 		</p>
+		<button
+			type="button"
+			onclick={swapColumns}
+			disabled={disabled}
+			aria-label="{frontLabel} és {backLabel} cseréje"
+			title="{frontLabel} és {backLabel} cseréje"
+			class="grid size-7 shrink-0 place-items-center rounded-full text-stone-500 transition hover:bg-white hover:text-ink-900 active:scale-95 disabled:opacity-50 dark:text-stone-400 dark:hover:bg-white/10 dark:hover:text-white"
+		>
+			<ArrowLeftRight size={15} aria-hidden="true" />
+		</button>
 		<p class="min-w-0 flex-1 text-[11px] font-extrabold tracking-wider text-stone-400 uppercase dark:text-stone-500">
 			{backLabel}
 		</p>
