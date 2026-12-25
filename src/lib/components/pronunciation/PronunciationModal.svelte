@@ -45,6 +45,7 @@
 		type OwnAudioRange
 	} from '$lib/pronunciation/own-audio-player';
 	import {
+		canUseLiveTracking,
 		ensurePhonemeLanguage,
 		isFatalCoachError,
 		isPhonemeLangLoaded,
@@ -65,6 +66,14 @@
 
 	const BASE_RECORD_MS = 8000;
 	const MAX_SENTENCE_RECORD_MS = 30000;
+	const AUTO_STOP_MIN_SPEECH_MS = 160;
+	const AUTO_STOP_WORD_SILENCE_MS = 1000;
+	const AUTO_STOP_SENTENCE_SILENCE_MS = 2000;
+	const AUTO_STOP_LIVE_DONE_SILENCE_MS = 700;
+	const AUTO_STOP_MIN_RMS = 0.018;
+	const AUTO_STOP_MAX_RMS = 0.06;
+	const LIVE_SLOW_FEED_MS = 1200;
+	const LIVE_HARD_SLOW_FEED_MS = 2000;
 	const BAR_WEIGHTS = [0.55, 0.85, 1.0, 0.8, 0.5];
 
 	let { open, word, lang = 'en', onClose }: Props = $props();
@@ -74,6 +83,7 @@
 	let activeLive: LiveSession | null = null;
 	let liveFeedChain: Promise<void> = Promise.resolve();
 	let liveSeq = 0;
+	let recordSessionSeq = 0;
 
 	let loading = $state(false);
 	let coachReady = $state(false);
@@ -324,6 +334,7 @@
 	}
 
 	function cancelRecording() {
+		recordSessionSeq += 1;
 		stopRecordTimers();
 		mic?.cancel();
 		cancelLiveSession();
@@ -457,6 +468,7 @@
 		activeLive = null;
 		liveState = null;
 		liveSeq += 1;
+		recordSessionSeq += 1;
 
 		recording = false;
 		stopRecordTimers();
@@ -520,29 +532,83 @@
 		if (!recording) {
 			// A hangszóróból jövő példa vagy visszajátszás ne kerülhessen be a felvételbe.
 			const seqAtStart = runSeq;
-			const useLive = targetWords.length >= 2;
+			const useLive = targetWords.length >= 2 && canUseLiveTracking();
 			const myLiveSeq = ++liveSeq;
+			const myRecordSeq = ++recordSessionSeq;
 			const currentPhrase = word.trim();
 			const currentLang = lang;
 			const currentTarget = wordCheck?.target;
 			const limitMs = maxRecordMs;
+			const isSentence = effectiveWordCount > 1;
+			let autoStopTriggered = false;
+			let speechMs = 0;
+			let silenceMs = 0;
+			let noiseFloor = 0.008;
+			let slowFeedCount = 0;
+
 			stopAllAudio();
 			liveFeedChain = Promise.resolve();
 			liveState = null;
 
+			const handleLevelAndAutoStop = (sample: {
+				level: number;
+				rms: number;
+				chunkMs: number;
+			}) => {
+				scheduleLevel(sample.level);
+				if (autoStopTriggered || !recording || myRecordSeq !== recordSessionSeq) return;
+
+				// Csak a halk ablakokból frissítjük a háttérzajszintet, hogy a beszéd ne tolja fel.
+				if (sample.rms < 0.035) {
+					noiseFloor = noiseFloor * 0.9 + sample.rms * 0.1;
+				}
+				const speechThr = Math.min(AUTO_STOP_MAX_RMS, Math.max(AUTO_STOP_MIN_RMS, noiseFloor * 2.4));
+
+				if (sample.rms >= speechThr) {
+					speechMs += sample.chunkMs;
+					silenceMs = 0;
+					return;
+				}
+				if (speechMs < AUTO_STOP_MIN_SPEECH_MS) return;
+
+				silenceMs += sample.chunkMs;
+				const lastLiveWord = liveState?.words?.[liveState.words.length - 1];
+				const liveReachedEnd = Boolean(
+					lastLiveWord && (lastLiveWord.status === 'spoken' || lastLiveWord.status === 'correct')
+				);
+				const silenceLimit = !isSentence
+					? AUTO_STOP_WORD_SILENCE_MS
+					: liveReachedEnd
+						? AUTO_STOP_LIVE_DONE_SILENCE_MS
+						: AUTO_STOP_SENTENCE_SILENCE_MS;
+
+				if (silenceMs >= silenceLimit) {
+					autoStopTriggered = true;
+					void finishAndScore();
+				}
+			};
+
 			try {
 				await mic.start({
-					onLevel: (sample) => scheduleLevel(sample.level),
+					onLevel: handleLevelAndAutoStop,
 					onChunk: useLive
 						? (chunk16k) => {
 								if (myLiveSeq !== liveSeq || !activeLive) return;
 								const sess = activeLive;
 								liveFeedChain = liveFeedChain.then(async () => {
 									if (myLiveSeq !== liveSeq || activeLive !== sess) return;
+									const t0 = performance.now();
 									try {
 										const nextState = await sess.feed(chunk16k);
-										if (myLiveSeq === liveSeq && activeLive === sess) {
-											liveState = nextState;
+										const tookMs = performance.now() - t0;
+										if (myLiveSeq !== liveSeq || activeLive !== sess) return;
+										liveState = nextState;
+										// Futásidejű lassulásvédelem: ha az eszközön túl lassú a live követés,
+										// leállítjuk a felvétel közbeni elemzést, és marad az automatikus csend-leállítás.
+										if (tookMs >= LIVE_SLOW_FEED_MS) slowFeedCount += 1;
+										else slowFeedCount = 0;
+										if (tookMs >= LIVE_HARD_SLOW_FEED_MS || slowFeedCount >= 2) {
+											cancelLiveSession();
 										}
 									} catch {
 										// Átmeneti élő követési hiba nem szakítja meg a felvételt.
@@ -980,18 +1046,23 @@
 				<div aria-hidden="true" class="h-12 bg-gradient-to-b from-transparent to-white dark:to-stone-900"></div>
 				<div class="pointer-events-auto flex flex-col items-center bg-white pb-1 dark:bg-stone-900">
 				{#if recording}
-					<div class="mb-2 flex h-5 items-center gap-2">
-						<div class="flex h-4 items-center gap-0.5" aria-hidden="true">
-							{#each BAR_WEIGHTS as w, i (i)}
-								{@const h = Math.max(20, Math.min(100, Math.round(micLevel * w * 130)))}
-								<span
-									class="w-1 rounded-full bg-red-500 transition-[height] duration-75 motion-reduce:transition-none"
-									style:height={`${h}%`}
-								></span>
-							{/each}
+					<div class="mb-2 flex flex-col items-center gap-1">
+						<div class="flex h-5 items-center gap-2">
+							<div class="flex h-4 items-center gap-0.5" aria-hidden="true">
+								{#each BAR_WEIGHTS as w, i (i)}
+									{@const h = Math.max(20, Math.min(100, Math.round(micLevel * w * 130)))}
+									<span
+										class="w-1 rounded-full bg-red-500 transition-[height] duration-75 motion-reduce:transition-none"
+										style:height={`${h}%`}
+									></span>
+								{/each}
+							</div>
+							<span class="text-[11px] font-bold text-red-600 tabular-nums dark:text-red-400">
+								{elapsedLabel}
+							</span>
 						</div>
-						<span class="text-[11px] font-bold text-red-600 tabular-nums dark:text-red-400">
-							{elapsedLabel}
+						<span class="text-[10px] font-semibold text-stone-400 dark:text-stone-500">
+							Beszéd után magától leáll
 						</span>
 					</div>
 				{/if}

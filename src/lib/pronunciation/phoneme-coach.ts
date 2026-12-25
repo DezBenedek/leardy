@@ -228,6 +228,22 @@ export function isPhonemeLangLoaded(lang: Lang): boolean {
 	return loadedLangs.has(lang);
 }
 
+/**
+ * Eldönti, hogy az eszköz elég erős-e a valós idejű (live) mondatkövetéshez.
+ * Gyengébb gépeken vagy kevés RAM-mal rendelkező mobilokon kikapcsoljuk a live
+ * inferenciát, hogy felvétel közben ne akadjon meg a hangrögzítés.
+ */
+export function canUseLiveTracking(): boolean {
+	if (!browser || typeof navigator === 'undefined') return false;
+	const cores = navigator.hardwareConcurrency ?? 0;
+	const mem = (navigator as Navigator & { deviceMemory?: number }).deviceMemory;
+	const isMobile = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
+	if (typeof mem === 'number' && mem <= 4) return false;
+	if (cores <= 4) return false;
+	if (isMobile && cores <= 6) return false;
+	return true;
+}
+
 export function resetPhonemeCoach(): void {
 	resetSharedCoach();
 }

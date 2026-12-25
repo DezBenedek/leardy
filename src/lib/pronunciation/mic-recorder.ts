@@ -9,8 +9,12 @@ import {
 export interface MicLevelSample {
 	/** Normalizált RMS hangerő 0..1 között a vizuális szintjelzőhöz. */
 	level: number;
+	/** Nyers RMS érték 0..1 között (csend- és beszédérzékeléshez). */
+	rms: number;
 	/** Aktuális ablak csúcsértéke 0..1 között. */
 	peak: number;
+	/** Az aktuális hangablak hossza milliszekundumban. */
+	chunkMs: number;
 }
 
 export interface StableMicResult extends ProcessedRecording {
@@ -270,9 +274,10 @@ export function createStableMicRecorder(defaultOpts: TrimOptions = {}): StableMi
 							if (av > peak) peak = av;
 						}
 						const rms = Math.sqrt(sumSq / Math.max(1, copy.length));
+						const chunkMs = (copy.length / inputSampleRate) * 1000;
 						// Enyhén logaritmikus skála, hogy normál beszédhangerőn jól látszódjon a mozgás.
 						const level = Math.min(1, Math.max(0, Math.sqrt(rms * 5.2)));
-						onLevel({ level, peak });
+						onLevel({ level, rms, peak, chunkMs });
 					}
 				};
 
