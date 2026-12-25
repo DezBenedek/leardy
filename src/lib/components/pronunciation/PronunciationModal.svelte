@@ -58,9 +58,10 @@
 		ensurePhonemeLanguage,
 		isFatalCoachError,
 		isPhonemeLangLoaded,
-		loadPronunciationRecordMode,
+		isSileroVadCached,
 		preprocessAudioForScoring,
 		resetPhonemeCoach,
+		resolvePronunciationRecordMode,
 		savePronunciationRecordMode,
 		schedulePhonemeCoachRelease,
 		scoreWithPhonemeCoach,
@@ -69,6 +70,7 @@
 	} from '$lib/pronunciation/phoneme-coach';
 	import { speakWithPiper, stopPiperPlayback } from '$lib/pronunciation/piper-tts';
 	import { speechLangForPhonemeLang } from '$lib/pronunciation/piper-voices';
+	import { loadSettings, type PronIpaMode } from '$lib/state/settings';
 
 	interface Props {
 		open: boolean;
@@ -105,12 +107,22 @@
 	let vadFallbackToRms = false;
 	let falseTriggerTimes: number[] = [];
 
-	let recordMode = $state<PronunciationRecordMode>(loadPronunciationRecordMode());
+	const initialSettings = loadSettings();
+	let recordMode = $state<PronunciationRecordMode>(
+		resolvePronunciationRecordMode(initialSettings.pronRecordMode)
+	);
+	let ipaMode = $state<PronIpaMode>(initialSettings.pronIpaMode);
+	let allowLiveTracking = $state<boolean>(initialSettings.pronLiveTracking);
+	let showStressBars = $state<boolean>(initialSettings.pronShowStressBars);
+	let autoResumeAfterScore = $state<boolean>(initialSettings.pronAutoResume);
+	let showHints = $state<boolean>(initialSettings.pronShowHints);
+
 	let handsFreePhase = $state<HandsFreePhase>('idle');
 	let handsFreePausedByUser = $state(false);
 	let needsMicGesture = $state(false);
 	let noisySuggestion = $state(false);
 	let vadEngine = $state<'silero' | 'rms' | null>(null);
+	let transientNotice = $state<string | null>(null);
 
 	let loading = $state(false);
 	let coachReady = $state(false);
@@ -147,6 +159,7 @@
 	let recordStartedAt = 0;
 	let recordTimer: ReturnType<typeof setInterval> | null = null;
 	let autoResumeTimer: ReturnType<typeof setTimeout> | null = null;
+	let transientNoticeTimer: ReturnType<typeof setTimeout> | null = null;
 
 	let ready = $derived(!loading && coachReady && !initFailed);
 	let canClose = $derived(!scoring);
@@ -187,6 +200,9 @@
 		}
 		return formatIpaWithStress(targetWords[0].syllables, wordCheck?.ipaPreview ?? null);
 	});
+	let showMainIpa = $derived(
+		Boolean(ipaWithStress) && (ipaMode === 'always' || (ipaMode === 'word' && !isMultiWord))
+	);
 
 	interface PreviewWord {
 		text: string;
@@ -228,6 +244,24 @@
 		return syllables.length - 1;
 	}
 
+	/** Szegmensek csoportosítása szótagonként, hogy a hangsúlycsík folytonos legyen. */
+	function groupBySyllable<T>(
+		items: T[],
+		getSylIdx: (item: T) => number
+	): Array<{ sylIdx: number; items: T[] }> {
+		const groups: Array<{ sylIdx: number; items: T[] }> = [];
+		for (const item of items) {
+			const sylIdx = getSylIdx(item);
+			const last = groups[groups.length - 1];
+			if (last && last.sylIdx === sylIdx) {
+				last.items.push(item);
+			} else {
+				groups.push({ sylIdx, items: [item] });
+			}
+		}
+		return groups;
+	}
+
 	/**
 	 * Szavankénti hangsúlycsík: felvétel előtt sárga a várt hangsúly helyén,
 	 * jó hangsúlynál zöld, elcsúszásnál piros az érzékelt és sárga a várt helyen.
@@ -239,7 +273,9 @@
 		wordStress: StressResult | null,
 		omitted = false
 	): { cls: string; title: string } | null {
-		if (omitted || sylIdx < 0 || syllablesCount < 2 || expectedIdx < 0) return null;
+		if (!showStressBars || omitted || sylIdx < 0 || syllablesCount < 2 || expectedIdx < 0) {
+			return null;
+		}
 		if (!wordStress) {
 			return sylIdx === expectedIdx ? { cls: 'bg-amber-400', title: 'Ide esik a hangsúly' } : null;
 		}
@@ -266,6 +302,11 @@
 	let selectedWord = $derived(
 		selectedSeg ? (wordDetails[selectedSeg.wordIndex] ?? null) : null
 	);
+	let selectedWordIpa = $derived.by(() => {
+		if (!selectedWord) return null;
+		const syls = targetWords[selectedWord.index]?.syllables ?? [];
+		return syls.length > 0 ? formatIpaWithStress(syls, null) : null;
+	});
 	let stressTips = $derived(result ? buildStressTips(result) : []);
 	let prioritizedTips = $derived(
 		result ? buildPrioritizedTips(result, segmentDetails, 3, false, false) : []
@@ -345,6 +386,23 @@
 		}
 	}
 
+	function clearTransientNotice() {
+		if (transientNoticeTimer !== null) {
+			clearTimeout(transientNoticeTimer);
+			transientNoticeTimer = null;
+		}
+		transientNotice = null;
+	}
+
+	function showTransientNotice(msg: string, durationMs = 2600) {
+		clearTransientNotice();
+		transientNotice = msg;
+		transientNoticeTimer = setTimeout(() => {
+			transientNoticeTimer = null;
+			transientNotice = null;
+		}, durationMs);
+	}
+
 	function stopRecordTimers() {
 		if (recordTimer) {
 			clearInterval(recordTimer);
@@ -410,6 +468,7 @@
 		lowVolume = false;
 		clipping = false;
 		noticeMsg = null;
+		clearTransientNotice();
 		errorMsg = null;
 	}
 
@@ -419,6 +478,7 @@
 		runSeq += 1;
 		scoreSeq += 1;
 		stopAllAudio();
+		clearTransientNotice();
 		cancelRecording(false);
 		mic?.dispose();
 		onClose();
@@ -506,7 +566,7 @@
 		clearAutoResumeTimer();
 		cancelLiveSession();
 		const myHfSeq = ++handsFreeSeq;
-		const useLive = targetWords.length >= 2 && canUseLiveTracking();
+		const useLive = allowLiveTracking && targetWords.length >= 2 && canUseLiveTracking();
 		const currentPhrase = word.trim();
 		const currentLang = lang;
 		const currentTarget = wordCheck?.target;
@@ -521,16 +581,21 @@
 
 		try {
 			if (!activeVad && !vadFallbackToRms) {
-				try {
-					activeVad = await createVadStreamWithPhonemeCoach({
-						positiveSpeechThreshold: 0.5,
-						negativeSpeechThreshold: 0.35,
-						minSpeechMs: 96,
-						minSilenceMs: 550
-					});
-					vadEngine = 'silero';
-				} catch {
-					// Offline régi gyorsítótár vagy hiányzó VAD fájl: az adaptív RMS VAD átveszi.
+				// Csak akkor indítjuk a Silero VAD-ot, ha a felhasználó már külön letöltötte az AI beállításokban.
+				const hasVad = await isSileroVadCached();
+				if (hasVad) {
+					try {
+						activeVad = await createVadStreamWithPhonemeCoach({
+							positiveSpeechThreshold: 0.5,
+							negativeSpeechThreshold: 0.35,
+							minSpeechMs: 96,
+							minSilenceMs: 550
+						});
+						vadEngine = 'silero';
+					} catch {
+						vadEngine = 'rms';
+					}
+				} else {
 					vadEngine = 'rms';
 				}
 			} else if (vadFallbackToRms) {
@@ -692,20 +757,31 @@
 			if (myScoreSeq !== scoreSeq || expectedRun !== runSeq) return;
 
 			const prepared = await preprocessAudioForScoring(utterance.rawPcm16k, {
-				useSilero: vadEngine !== 'rms' && !vadFallbackToRms
+				useSilero: vadEngine === 'silero' && !vadFallbackToRms
 			});
 			if (myScoreSeq !== scoreSeq || expectedRun !== runSeq) return;
 
 			if (prepared.noSpeech) {
 				registerFalseTrigger();
-				noticeMsg =
+				const msg =
 					prepared.rawPeak < 0.015
-						? 'Nem hallottam beszédet. Beszélj kicsit közelebb a mikrofonhoz!'
+						? 'Nem hallottam beszédet'
 						: effectiveWordCount > 1
-							? 'Túl rövid volt a megszólalás. Mondd ki nyugodtan a teljes mondatot!'
-							: 'Túl rövid volt a megszólalás. Mondd ki nyugodtan a teljes szót!';
+							? 'Túl rövid volt a mondat'
+							: 'Túl rövid volt a szó';
+				if (result && autoResumeAfterScore) {
+					showTransientNotice(msg, 3500);
+				} else {
+					noticeMsg =
+						prepared.rawPeak < 0.015
+							? 'Nem hallottam beszédet. Beszélj kicsit közelebb a mikrofonhoz!'
+							: effectiveWordCount > 1
+								? 'Túl rövid volt a megszólalás. Mondd ki nyugodtan a teljes mondatot!'
+								: 'Túl rövid volt a megszólalás. Mondd ki nyugodtan a teljes szót!';
+				}
 				return;
 			}
+			clearTransientNotice();
 
 			lastAudio = prepared.audio;
 			lowVolume = prepared.lowVolumeWarning;
@@ -746,7 +822,12 @@
 					!ttsBusy &&
 					!playingMine
 				) {
-					scheduleHandsFreeResume(POST_SCORE_RESUME_MS, 250);
+					if (autoResumeAfterScore || !result) {
+						scheduleHandsFreeResume(POST_SCORE_RESUME_MS, 250);
+					} else {
+						handsFreePausedByUser = true;
+						handsFreePhase = 'paused';
+					}
 				}
 			}
 		}
@@ -816,6 +897,14 @@
 		lastProgressPct = -1;
 		lastProgressPhase = '';
 
+		const fresh = loadSettings();
+		recordMode = resolvePronunciationRecordMode(fresh.pronRecordMode);
+		ipaMode = fresh.pronIpaMode;
+		allowLiveTracking = fresh.pronLiveTracking;
+		showStressBars = fresh.pronShowStressBars;
+		autoResumeAfterScore = fresh.pronAutoResume;
+		showHints = fresh.pronShowHints;
+
 		const needsLoad = !isPhonemeLangLoaded(targetLang);
 		loading = true;
 		if (needsLoad) {
@@ -868,6 +957,7 @@
 				scoreSeq += 1;
 				schedulePhonemeCoachRelease();
 				stopAllAudio();
+				clearTransientNotice();
 				cancelRecording(false);
 				mic?.dispose();
 				return;
@@ -903,8 +993,9 @@
 			}
 			if (myScoreSeq !== scoreSeq || rec.cancelled) return;
 
+			const hasVad = await isSileroVadCached();
 			const prepared = await preprocessAudioForScoring(rec.audio, {
-				useSilero: !vadFallbackToRms
+				useSilero: hasVad && !vadFallbackToRms
 			});
 			if (myScoreSeq !== scoreSeq) return;
 
@@ -957,7 +1048,7 @@
 
 		if (!recording) {
 			const seqAtStart = runSeq;
-			const useLive = targetWords.length >= 2 && canUseLiveTracking();
+			const useLive = allowLiveTracking && targetWords.length >= 2 && canUseLiveTracking();
 			const myLiveSeq = ++liveSeq;
 			const myRecordSeq = ++recordSessionSeq;
 			const currentPhrase = word.trim();
@@ -1273,13 +1364,15 @@
 									]}
 								>
 									{#if pw && pw.segments.length > 0}
-										{#each pw.segments as seg, si (`live-${wi}-${si}-${seg.text}`)}
-											{@const sylIdx = syllableIndexInWord(pw.syllables, seg.phoneIndices[0] ?? -1)}
-											{@const line = stressLineForWord(sylIdx, pw.syllables.length, pw.stressedIndex, null)}
-											<span class="relative inline-block pb-1.5" title={line?.title}>
-												<span>{seg.text}</span>
+										{@const groups = groupBySyllable(pw.segments, (s) => syllableIndexInWord(pw.syllables, s.phoneIndices[0] ?? -1))}
+										{#each groups as grp, gi (`live-${wi}-syl-${gi}-${grp.sylIdx}`)}
+											{@const line = stressLineForWord(grp.sylIdx, pw.syllables.length, pw.stressedIndex, null)}
+											<span class="relative inline-flex flex-nowrap items-baseline pb-1.5" title={line?.title}>
+												{#each grp.items as seg, si (`live-${wi}-${gi}-${si}-${seg.text}`)}
+													<span>{seg.text}</span>
+												{/each}
 												{#if line}
-													<span aria-hidden="true" class={['absolute right-0 bottom-0.5 left-0 h-[3px] rounded-full', line.cls]}></span>
+													<span aria-hidden="true" class={['absolute right-0.5 bottom-0.5 left-0.5 h-[3px] rounded-full', line.cls]}></span>
 												{/if}
 											</span>
 										{/each}
@@ -1289,20 +1382,22 @@
 								</span>
 							{/each}
 						</div>
-						<p class={[
-							'mt-1.5 text-[11px] font-semibold',
-							liveStumble ? 'text-amber-600 dark:text-amber-400' : 'text-stone-400 dark:text-stone-500'
-						]}>
-							{liveStumble
-								? 'Elakadtál? Semmi gond, mondd tovább nyugodtan!'
-								: 'Élő követés aktív: olvasd fel a mondatot'}
-						</p>
+						{#if liveStumble}
+							<p class="mt-1.5 text-[11px] font-semibold text-amber-600 dark:text-amber-400">
+								Elakadtál? Semmi gond, mondd tovább nyugodtan!
+							</p>
+						{:else if showHints}
+							<p class="mt-1.5 text-[11px] font-semibold text-stone-400 dark:text-stone-500">
+								Élő követés aktív: olvasd fel a mondatot
+							</p>
+						{/if}
 					{:else if result && wordDetails.length > 0}
 						<div class={['font-display flex flex-wrap items-baseline justify-center gap-x-2.5 gap-y-1.5 font-extrabold tracking-tight', wordFontClass]}>
 							{#each wordDetails as wd (`word-${wd.index}-${wd.text}`)}
 								{@const twSyls = targetWords[wd.index]?.syllables ?? []}
 								{@const phoneBase = wordPhoneOffsets[wd.index] ?? 0}
 								{@const expectedIdx = twSyls.findIndex((s) => s.stress === 1)}
+								{@const groups = groupBySyllable(wd.segments, (s) => syllableIndexInWord(twSyls, s.phoneIndices.length > 0 ? s.phoneIndices[0] - phoneBase : -1))}
 								<span
 									class={[
 										'inline-flex flex-nowrap items-baseline whitespace-nowrap',
@@ -1310,44 +1405,48 @@
 									]}
 									title={wd.omitted ? 'Ez a szó kimaradt a mondatból' : `${wd.text}: ${wd.scorePct}%`}
 								>
-									{#each wd.segments as seg (`${seg.index}-${seg.text}`)}
-										{@const localPhone = seg.phoneIndices.length > 0 ? seg.phoneIndices[0] - phoneBase : -1}
-										{@const sylIdx = syllableIndexInWord(twSyls, localPhone)}
-										{@const line = stressLineForWord(sylIdx, twSyls.length, expectedIdx, wd.stress, wd.omitted)}
-										<span class="relative inline-block pb-1.5" title={line?.title}>
-											<button
-												type="button"
-												onclick={() => toggleSegment(seg.index)}
-												aria-pressed={selectedSegIndex === seg.index}
-												aria-label="{wd.text} - {seg.text}: {seg.statusLabel}, {seg.probPct}%"
-												class={[
-													'rounded-md px-0.5 transition focus-visible:ring-2 focus-visible:ring-brand-500/50 focus-visible:outline-none',
-													segmentBtnClass(seg.color, selectedSegIndex === seg.index)
-												]}
-											>{seg.text}</button>
+									{#each groups as grp, gi (`word-${wd.index}-syl-${gi}-${grp.sylIdx}`)}
+										{@const line = stressLineForWord(grp.sylIdx, twSyls.length, expectedIdx, wd.stress, wd.omitted)}
+										<span class="relative inline-flex flex-nowrap items-baseline pb-1.5" title={line?.title}>
+											{#each grp.items as seg (`${seg.index}-${seg.text}`)}
+												<button
+													type="button"
+													onclick={() => toggleSegment(seg.index)}
+													aria-pressed={selectedSegIndex === seg.index}
+													aria-label="{wd.text} - {seg.text}: {seg.statusLabel}, {seg.probPct}%"
+													class={[
+														'rounded-md px-0.5 transition focus-visible:ring-2 focus-visible:ring-brand-500/50 focus-visible:outline-none',
+														segmentBtnClass(seg.color, selectedSegIndex === seg.index)
+													]}
+												>{seg.text}</button>
+											{/each}
 											{#if line}
-												<span aria-hidden="true" class={['absolute right-0 bottom-0.5 left-0 h-[3px] rounded-full', line.cls]}></span>
+												<span aria-hidden="true" class={['absolute right-0.5 bottom-0.5 left-0.5 h-[3px] rounded-full', line.cls]}></span>
 											{/if}
 										</span>
 									{/each}
 								</span>
 							{/each}
 						</div>
-						<p class="mt-1 text-[11px] font-medium text-stone-400 dark:text-stone-500">
-							Koppints egy részre a részletekért
-						</p>
+						{#if showHints}
+							<p class="mt-1 text-[11px] font-medium text-stone-400 dark:text-stone-500">
+								Koppints egy részre a részletekért
+							</p>
+						{/if}
 					{:else if previewWords.length > 0}
 						<div class={['font-display flex flex-wrap items-baseline justify-center gap-x-2.5 gap-y-1.5 font-extrabold tracking-tight text-ink-900 dark:text-white', wordFontClass]}>
 							{#each previewWords as pw, wi (`prev-${wi}-${pw.text}`)}
 								<span class="inline-flex flex-nowrap items-baseline whitespace-nowrap">
 									{#if pw.segments.length > 0}
-										{#each pw.segments as seg, si (`${wi}-${si}-${seg.text}`)}
-											{@const sylIdx = syllableIndexInWord(pw.syllables, seg.phoneIndices[0] ?? -1)}
-											{@const line = stressLineForWord(sylIdx, pw.syllables.length, pw.stressedIndex, null)}
-											<span class="relative inline-block pb-1.5" title={line?.title}>
-												<span>{seg.text}</span>
+										{@const groups = groupBySyllable(pw.segments, (s) => syllableIndexInWord(pw.syllables, s.phoneIndices[0] ?? -1))}
+										{#each groups as grp, gi (`prev-${wi}-syl-${gi}-${grp.sylIdx}`)}
+											{@const line = stressLineForWord(grp.sylIdx, pw.syllables.length, pw.stressedIndex, null)}
+											<span class="relative inline-flex flex-nowrap items-baseline pb-1.5" title={line?.title}>
+												{#each grp.items as seg, si (`${wi}-${gi}-${si}-${seg.text}`)}
+													<span>{seg.text}</span>
+												{/each}
 												{#if line}
-													<span aria-hidden="true" class={['absolute right-0 bottom-0.5 left-0 h-[3px] rounded-full', line.cls]}></span>
+													<span aria-hidden="true" class={['absolute right-0.5 bottom-0.5 left-0.5 h-[3px] rounded-full', line.cls]}></span>
 												{/if}
 											</span>
 										{/each}
@@ -1363,10 +1462,52 @@
 						</p>
 					{/if}
 
-					{#if ipaWithStress}
+					{#if showMainIpa && ipaWithStress}
 						<p class="mt-1 text-[14px] font-medium text-stone-400 dark:text-stone-500">
 							/{ipaWithStress}/
 						</p>
+					{/if}
+
+					{#if result && summary}
+						<div class="mt-3 flex flex-wrap items-center justify-center gap-2">
+							<span
+								title={summary.verdict}
+								class={['inline-flex items-center rounded-full px-3 py-1 text-[14px] font-extrabold tabular-nums', scoreBadgeClass(result.color)]}
+							>
+								{summary.scorePct}%
+							</span>
+							{#if summary.omittedWordCount > 0}
+								<span class="inline-flex items-center rounded-full bg-red-500/15 px-3 py-1 text-[12px] font-bold text-red-700 tabular-nums dark:text-red-300">
+									Kimaradt: {summary.omittedWordCount} szó
+								</span>
+							{/if}
+							{#if stressBadge?.issue}
+								{#if stressTips.length > 0}
+									<button
+										type="button"
+										onclick={toggleStressDetails}
+										aria-expanded={stressDetailsOpen}
+										class={[
+											'inline-flex items-center gap-1 rounded-full bg-red-500/15 px-3 py-1 text-[12px] font-bold text-red-700 tabular-nums transition hover:bg-red-500/25 active:scale-95 dark:text-red-300',
+											stressDetailsOpen ? 'ring-2 ring-red-500/40' : ''
+										]}
+									>
+										<span>
+											Hangsúly: {stressTips.length > 1 ? `${stressTips.length} hiba` : (stressBadge.pattern ?? 'elcsúszott')}
+										</span>
+										<ChevronDown
+											size={13}
+											class={['transition-transform duration-150', stressDetailsOpen ? 'rotate-180' : '']}
+											aria-hidden="true"
+										/>
+									</button>
+								{:else}
+									<span class="inline-flex items-center rounded-full bg-red-500/15 px-3 py-1 text-[12px] font-bold text-red-700 tabular-nums dark:text-red-300">
+										Hangsúly: {stressBadge.pattern ?? 'elcsúszott'}
+									</span>
+								{/if}
+							{/if}
+						</div>
 					{/if}
 
 					<div class="mt-3 flex flex-wrap items-center justify-center gap-2">
@@ -1438,6 +1579,9 @@
 								<div class="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-stone-200/70 pt-2 text-[11px] dark:border-white/10">
 									<span class="font-semibold text-stone-500 dark:text-stone-400">
 										Szó: <strong class="text-ink-900 dark:text-white">{selectedWord.text}</strong>
+										{#if selectedWordIpa && !showMainIpa}
+											{' '}<span class="text-stone-400 dark:text-stone-500">/{selectedWordIpa}/</span>
+										{/if}
 										· {selectedWord.scorePct}%
 										{#if selectedWord.stress.issue && selectedWord.stress.pattern}
 											· <span class="text-red-600 dark:text-red-400">Hangsúly: {selectedWord.stress.pattern}</span>
@@ -1487,55 +1631,6 @@
 					{/if}
 
 					{#if result && summary}
-						<div class="mt-4 flex flex-wrap items-center justify-center gap-2">
-							<span class={['inline-flex items-center gap-1.5 rounded-full px-3.5 py-1 text-[14px] font-extrabold tabular-nums', scoreBadgeClass(result.color)]}>
-								<span>{summary.scorePct}%</span>
-								<span class="font-bold opacity-85">· {summary.verdict}</span>
-							</span>
-							{#if summary.omittedWordCount > 0}
-								<span class="inline-flex items-center rounded-full bg-red-500/15 px-3 py-1 text-[12px] font-bold text-red-700 tabular-nums dark:text-red-300">
-									Kimaradt: {summary.omittedWordCount} szó
-								</span>
-							{/if}
-							{#if stressBadge}
-								{#if stressBadge.issue && stressTips.length > 0}
-									<button
-										type="button"
-										onclick={toggleStressDetails}
-										aria-expanded={stressDetailsOpen}
-										class={[
-											'inline-flex items-center gap-1 rounded-full bg-red-500/15 px-3 py-1 text-[12px] font-bold text-red-700 tabular-nums transition hover:bg-red-500/25 active:scale-95 dark:text-red-300',
-											stressDetailsOpen ? 'ring-2 ring-red-500/40' : ''
-										]}
-									>
-										<span>
-											Hangsúly: elcsúszott{#if stressBadge.pattern}{' · '}{stressBadge.pattern}{/if}{#if stressTips.length > 1}{' '}(+{stressTips.length - 1}){/if}
-										</span>
-										<ChevronDown
-											size={13}
-											class={['transition-transform duration-150', stressDetailsOpen ? 'rotate-180' : '']}
-											aria-hidden="true"
-										/>
-									</button>
-								{:else}
-									<span
-										class={[
-											'inline-flex items-center rounded-full px-3 py-1 text-[12px] font-bold tabular-nums',
-											stressBadge.issue
-												? 'bg-red-500/15 text-red-700 dark:text-red-300'
-												: 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
-										]}
-									>
-										{#if stressBadge.issue}
-											Hangsúly: elcsúszott{#if stressBadge.pattern}{' · '}{stressBadge.pattern}{/if}
-										{:else if stressBadge.probPct !== null}
-											Hangsúly: {stressBadge.probPct}% ✓
-										{/if}
-									</span>
-								{/if}
-							{/if}
-						</div>
-
 						{#if stressDetailsOpen && stressTips.length > 0}
 							<ul class="mt-3 space-y-1.5 rounded-xl border border-red-200/80 bg-red-50/70 px-3 py-2.5 text-left text-[12px] leading-snug font-medium text-red-800 dark:border-red-500/25 dark:bg-red-500/10 dark:text-red-200">
 								{#each stressTips as tip (tip)}
@@ -1550,12 +1645,12 @@
 							</ul>
 						{/if}
 
-						{#if !noticeMsg && lowVolume}
+						{#if !noticeMsg && !transientNotice && lowVolume}
 							<p class="mt-2.5 flex items-start gap-1.5 rounded-xl bg-amber-50 px-3 py-2 text-left text-[12px] leading-snug font-semibold text-amber-800 dark:bg-amber-500/15 dark:text-amber-300">
 								<AlertTriangle size={14} class="mt-0.5 shrink-0" aria-hidden="true" />
 								<span>Halk volt a felvétel - ez rontja a pontosságot. Beszélj közelebb a mikrofonhoz!</span>
 							</p>
-						{:else if !noticeMsg && clipping}
+						{:else if !noticeMsg && !transientNotice && clipping}
 							<p class="mt-2.5 flex items-start gap-1.5 rounded-xl bg-amber-50 px-3 py-2 text-left text-[12px] leading-snug font-semibold text-amber-800 dark:bg-amber-500/15 dark:text-amber-300">
 								<AlertTriangle size={14} class="mt-0.5 shrink-0" aria-hidden="true" />
 								<span>Túl hangos volt a felvétel - lépj kicsit távolabb a mikrofontól!</span>
@@ -1664,7 +1759,9 @@
 									'inline-flex h-11 items-center gap-2.5 rounded-full border px-4 text-[13px] font-bold transition-colors',
 									handsFreePhase === 'speaking'
 										? 'border-red-200 bg-red-50 text-red-700 dark:border-red-500/30 dark:bg-red-500/15 dark:text-red-300'
-										: 'border-stone-200 bg-stone-50 text-ink-700 dark:border-white/10 dark:bg-white/5 dark:text-stone-200'
+										: transientNotice
+											? 'border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-500/30 dark:bg-amber-500/15 dark:text-amber-300'
+											: 'border-stone-200 bg-stone-50 text-ink-700 dark:border-white/10 dark:bg-white/5 dark:text-stone-200'
 								]}
 							>
 								<span
@@ -1673,14 +1770,18 @@
 										'size-2 rounded-full',
 										handsFreePhase === 'speaking'
 											? 'animate-pulse bg-red-500'
-											: handsFreePhase === 'listening'
-												? 'animate-pulse bg-emerald-500'
-												: 'bg-stone-400 dark:bg-stone-500'
+											: transientNotice
+												? 'bg-amber-500'
+												: handsFreePhase === 'listening'
+													? 'animate-pulse bg-emerald-500'
+													: 'bg-stone-400 dark:bg-stone-500'
 									]}
 								></span>
 								<span>
 									{#if handsFreePhase === 'speaking'}
 										Beszéd észlelve…
+									{:else if transientNotice}
+										{transientNotice}
 									{:else if handsFreePhase === 'listening'}
 										Hallgatlak… Mondd ki!
 									{:else}
