@@ -23,6 +23,9 @@ export const FONT_FAMILY_CHOICES = [
 
 export type FontFamilyChoice = (typeof FONT_FAMILY_CHOICES)[number];
 
+export type PronIpaMode = 'never' | 'word' | 'always';
+export type PronRecordMode = 'auto' | 'manual';
+
 export interface AppSettings {
 	reminder: boolean;
 	/** Napi emlékeztető időpontja "HH:MM" formátumban. Minden nap szól. */
@@ -64,6 +67,18 @@ export interface AppSettings {
 	aiVoiceEn: 'male' | 'female';
 	aiVoiceDe: 'male' | 'female';
 	aiVoiceIt: 'male' | 'female';
+	/** Kiejtésgyakorló: fonetikus (IPA) átírás megjelenítése. */
+	pronIpaMode: PronIpaMode;
+	/** Kiejtésgyakorló: alapértelmezett felvételi mód (null: eszközalapú automatikus döntés). */
+	pronRecordMode: PronRecordMode | null;
+	/** Kiejtésgyakorló: élő mondatkövetés felvétel közben. */
+	pronLiveTracking: boolean;
+	/** Kiejtésgyakorló: hangsúlyos szótagokat jelző aláhúzás. */
+	pronShowStressBars: boolean;
+	/** Kiejtésgyakorló: eredmény után automatikus visszakapcsolás figyelő módba. */
+	pronAutoResume: boolean;
+	/** Kiejtésgyakorló: rövid segédszövegek (pl. „Koppints egy részre…”). */
+	pronShowHints: boolean;
 }
 
 export const DEFAULT_SETTINGS: AppSettings = {
@@ -90,7 +105,13 @@ export const DEFAULT_SETTINGS: AppSettings = {
 	aiVoiceHu: 'female',
 	aiVoiceEn: 'female',
 	aiVoiceDe: 'male',
-	aiVoiceIt: 'female'
+	aiVoiceIt: 'female',
+	pronIpaMode: 'word',
+	pronRecordMode: null,
+	pronLiveTracking: true,
+	pronShowStressBars: true,
+	pronAutoResume: true,
+	pronShowHints: false
 };
 
 function clampCount(n: unknown): number {
@@ -156,6 +177,14 @@ function clampVoiceGender(v: unknown, fallback: 'male' | 'female'): 'male' | 'fe
 	return v === 'male' || v === 'female' ? v : fallback;
 }
 
+function clampPronIpaMode(v: unknown): PronIpaMode {
+	return v === 'never' || v === 'word' || v === 'always' ? v : DEFAULT_SETTINGS.pronIpaMode;
+}
+
+function clampPronRecordMode(v: unknown): PronRecordMode | null {
+	return v === 'auto' || v === 'manual' ? v : null;
+}
+
 export function loadSettings(): AppSettings {
 	if (!browser) return { ...DEFAULT_SETTINGS };
 	try {
@@ -186,7 +215,13 @@ export function loadSettings(): AppSettings {
 			aiVoiceHu: clampVoiceGender(parsed.aiVoiceHu, DEFAULT_SETTINGS.aiVoiceHu),
 			aiVoiceEn: clampVoiceGender(parsed.aiVoiceEn, DEFAULT_SETTINGS.aiVoiceEn),
 			aiVoiceDe: clampVoiceGender(parsed.aiVoiceDe, DEFAULT_SETTINGS.aiVoiceDe),
-			aiVoiceIt: clampVoiceGender(parsed.aiVoiceIt, DEFAULT_SETTINGS.aiVoiceIt)
+			aiVoiceIt: clampVoiceGender(parsed.aiVoiceIt, DEFAULT_SETTINGS.aiVoiceIt),
+			pronIpaMode: clampPronIpaMode(parsed.pronIpaMode),
+			pronRecordMode: clampPronRecordMode(parsed.pronRecordMode),
+			pronLiveTracking: parsed.pronLiveTracking ?? DEFAULT_SETTINGS.pronLiveTracking,
+			pronShowStressBars: parsed.pronShowStressBars ?? DEFAULT_SETTINGS.pronShowStressBars,
+			pronAutoResume: parsed.pronAutoResume ?? DEFAULT_SETTINGS.pronAutoResume,
+			pronShowHints: parsed.pronShowHints ?? DEFAULT_SETTINGS.pronShowHints
 		};
 	} catch {
 		return { ...DEFAULT_SETTINGS };

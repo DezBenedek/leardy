@@ -18,12 +18,15 @@ import {
 	trimAndNormalize,
 	type ProcessedRecording
 } from 'phoneme-engine/core';
+import { loadSettings, saveSettings, type PronRecordMode } from '$lib/state/settings';
 import { runAiExclusive } from './ai-gate';
 
 export const PHONEME_CACHE_NAME = 'phoneme-engine-v1';
-export const PHONEME_CORE_SIZE_MB = 82;
+export const PHONEME_CORE_SIZE_MB = 80;
+export const SILERO_VAD_MODEL_PATH = 'models/silero_vad_v5.onnx';
+export const SILERO_VAD_SIZE_MB = 2.1;
 
-export type PronunciationRecordMode = 'auto' | 'manual';
+export type PronunciationRecordMode = PronRecordMode;
 
 const RECORD_MODE_STORAGE_KEY = 'leardy-pronunciation-record-mode';
 
@@ -41,6 +44,7 @@ export const PHONEME_LANGUAGES: PhonemeLanguageInfo[] = [
 
 export interface PhonemeCacheStatus {
 	coreCached: boolean;
+	vadCached: boolean;
 	languages: Record<'en' | 'de' | 'it', boolean>;
 }
 
@@ -106,13 +110,13 @@ const PHONEME_CORE_FILES = [
 	'wasm/pronunciada-wasm-main.js',
 	'wasm/pronunciada-wasm-main.wasm',
 	'ort/ort-wasm-simd-threaded.wasm',
-	'models/model.q4.scoring.onnx',
-	'models/silero_vad_v5.onnx'
+	'models/model.q4.scoring.onnx'
 ] as const;
 
 export async function getPhonemeCacheStatus(): Promise<PhonemeCacheStatus> {
 	const empty: PhonemeCacheStatus = {
 		coreCached: false,
+		vadCached: false,
 		languages: { en: false, de: false, it: false }
 	};
 	if (!browser || typeof caches === 'undefined') return empty;
@@ -126,6 +130,7 @@ export async function getPhonemeCacheStatus(): Promise<PhonemeCacheStatus> {
 				has('models/model.q4.scoring.onnx') &&
 				has('wasm/pronunciada-wasm-main.wasm') &&
 				has('ort/ort-wasm-simd-threaded.wasm'),
+			vadCached: has(SILERO_VAD_MODEL_PATH),
 			languages: {
 				en: has('models/pronunciada-en.bin') && has('lex/en.tsv.gz'),
 				de: has('models/pronunciada-de.bin') && has('lex/de.tsv.gz'),
@@ -134,6 +139,18 @@ export async function getPhonemeCacheStatus(): Promise<PhonemeCacheStatus> {
 		};
 	} catch {
 		return empty;
+	}
+}
+
+/** Ellenőrzi, hogy a Silero VAD v5 modell már le van-e töltve a helyi gyorsítótárba. */
+export async function isSileroVadCached(): Promise<boolean> {
+	if (!browser || typeof caches === 'undefined') return false;
+	try {
+		const cache = await caches.open(PHONEME_CACHE_NAME);
+		const urls = (await cache.keys()).map((request) => request.url);
+		return urls.some((url) => url.endsWith(`/${SILERO_VAD_MODEL_PATH}`));
+	} catch {
+		return false;
 	}
 }
 
@@ -161,7 +178,7 @@ export async function downloadPhonemeCore(onProgress?: (fraction: number) => voi
 	const cache = await caches.open(PHONEME_CACHE_NAME);
 	const base = absoluteAssetBaseUrl();
 	// Közelítő összméret (bájt), hogy a folyamatsáv egyenletesen haladjon a fájlok között.
-	const estTotal = 82_679_000;
+	const estTotal = 80_475_000;
 	let completedBytes = 0;
 
 	for (const rel of PHONEME_CORE_FILES) {
@@ -220,6 +237,59 @@ export async function removePhonemeLanguage(lang: 'en' | 'de' | 'it'): Promise<v
 	]);
 }
 
+/** A Silero VAD v5 modell (~2,1 MB) külön letöltése a Cache Storage-ba. */
+export async function downloadSileroVad(onProgress?: (fraction: number) => void): Promise<void> {
+	if (!browser || typeof caches === 'undefined') {
+		throw new Error('A böngésző nem támogatja a helyi gyorsítótárat.');
+	}
+	const cache = await caches.open(PHONEME_CACHE_NAME);
+	const base = absoluteAssetBaseUrl();
+	const url = `${base}/${SILERO_VAD_MODEL_PATH}`;
+	const hit = await cache.match(url);
+	if (hit) {
+		onProgress?.(1);
+		return;
+	}
+	const resp = await fetch(url, { mode: 'cors', credentials: 'omit' });
+	if (!resp.ok) {
+		throw new Error(`Nem sikerült letölteni a Silero VAD v5 modellt (HTTP ${resp.status}).`);
+	}
+	const estTotal = Number(resp.headers.get('content-length')) || 2_204_103;
+	if (!resp.body) {
+		const buf = new Uint8Array(await resp.arrayBuffer());
+		await cache.put(url, new Response(buf.slice()));
+		onProgress?.(1);
+		return;
+	}
+	const reader = resp.body.getReader();
+	const chunks: Uint8Array[] = [];
+	let got = 0;
+	for (;;) {
+		const { done, value } = await reader.read();
+		if (done) break;
+		chunks.push(value);
+		got += value.byteLength;
+		onProgress?.(Math.min(0.99, got / estTotal));
+	}
+	const merged = new Uint8Array(got);
+	let offset = 0;
+	for (const c of chunks) {
+		merged.set(c, offset);
+		offset += c.byteLength;
+	}
+	await cache.put(url, new Response(merged.slice()));
+	onProgress?.(1);
+}
+
+/** A Silero VAD v5 modell törlése a helyi gyorsítótárból és a futó workerből. */
+export async function removeSileroVad(): Promise<void> {
+	if (!browser || typeof caches === 'undefined') return;
+	resetSharedCoach();
+	const cache = await caches.open(PHONEME_CACHE_NAME);
+	const base = absoluteAssetBaseUrl();
+	await cache.delete(`${base}/${SILERO_VAD_MODEL_PATH}`);
+}
+
 export async function clearAllPhonemeCache(): Promise<void> {
 	if (!browser || typeof caches === 'undefined') return;
 	resetSharedCoach();
@@ -261,19 +331,30 @@ export function canUseHandsFreeDefault(): boolean {
 	return true;
 }
 
-export function loadPronunciationRecordMode(): PronunciationRecordMode {
-	if (!browser) return 'auto';
-	try {
-		const saved = localStorage.getItem(RECORD_MODE_STORAGE_KEY);
-		if (saved === 'auto' || saved === 'manual') return saved;
-	} catch {
-		// localStorage nem érhető el
+export function resolvePronunciationRecordMode(
+	saved: PronRecordMode | null | undefined
+): PronunciationRecordMode {
+	if (saved === 'auto' || saved === 'manual') return saved;
+	if (browser) {
+		try {
+			const legacy = localStorage.getItem(RECORD_MODE_STORAGE_KEY);
+			if (legacy === 'auto' || legacy === 'manual') return legacy;
+		} catch {
+			// localStorage nem érhető el
+		}
 	}
 	return canUseHandsFreeDefault() ? 'auto' : 'manual';
 }
 
+export function loadPronunciationRecordMode(): PronunciationRecordMode {
+	if (!browser) return 'auto';
+	return resolvePronunciationRecordMode(loadSettings().pronRecordMode);
+}
+
 export function savePronunciationRecordMode(mode: PronunciationRecordMode): void {
 	if (!browser) return;
+	const current = loadSettings();
+	saveSettings({ ...current, pronRecordMode: mode });
 	try {
 		localStorage.setItem(RECORD_MODE_STORAGE_KEY, mode);
 	} catch {
