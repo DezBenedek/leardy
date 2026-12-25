@@ -50,13 +50,10 @@ export function schedulePhonemeCoachRelease(): void {
 
 export function getPhonemeAssetBaseUrl(): string {
 	const custom = import.meta.env.VITE_PHONEME_ASSETS_URL as string | undefined;
-	// Alapból a Leardy repó models mappájából tölti a böngésző (ráadásul a Cache Storage-ba gyorsítótárazza);
-	// helyi fejlesztéshez a .env-ben a VITE_PHONEME_ASSETS_URL=/phoneme-assets felülírja a Vite helyi kiszolgálására.
-	return (
-		custom && custom.trim()
-			? custom.trim()
-			: 'https://raw.githubusercontent.com/DezBenedek/leardy/main/models'
-	).replace(/\/+$/, '');
+	// Alapból a saját /phoneme-assets proxyn át töltődik a Leardy repó models mappájából
+	// (a raw GitHub a modul és wasm fájlokat hibás MIME-típussal adja, ezért kell a proxy).
+	// Helyi fejlesztésben ugyanezt az utat a Vite szolgálja ki a project_phoneme mappából.
+	return (custom && custom.trim() ? custom.trim() : '/phoneme-assets').replace(/\/+$/, '');
 }
 
 function absoluteAssetBaseUrl(): string {
