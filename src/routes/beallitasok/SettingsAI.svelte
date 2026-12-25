@@ -3,7 +3,8 @@
 	import { Check, Download, LoaderCircle, Trash2, Volume2 } from '@lucide/svelte';
 	import type { VoiceId } from '@mintplex-labs/piper-tts-web';
 	import type { LoadProgress } from 'phoneme-engine';
-	import type { AppSettings } from '$lib/state/settings';
+	import Toggle from '$lib/components/Toggle.svelte';
+	import type { AppSettings, PronIpaMode, PronRecordMode } from '$lib/state/settings';
 	import { toast } from '$lib/state/toast.svelte';
 	import {
 		PIPER_LANGUAGE_GROUPS,
@@ -21,16 +22,20 @@
 	import {
 		PHONEME_CORE_SIZE_MB,
 		PHONEME_LANGUAGES,
+		SILERO_VAD_SIZE_MB,
 		clearAllPhonemeCache,
 		downloadPhonemeCore,
+		downloadSileroVad,
 		ensurePhonemeLanguage,
 		getPhonemeCacheStatus,
 		removePhonemeLanguage,
+		removeSileroVad,
+		resolvePronunciationRecordMode,
 		type PhonemeCacheStatus
 	} from '$lib/pronunciation/phoneme-coach';
 
 	let {
-		settings,
+		settings = $bindable(),
 		onVoiceChange
 	}: {
 		settings: AppSettings;
@@ -45,12 +50,29 @@
 
 	let phonemeStatus = $state<PhonemeCacheStatus>({
 		coreCached: false,
+		vadCached: false,
 		languages: { en: false, de: false, it: false }
 	});
 	let downloadingPhoneme = $state<SupportedPhonemeLang | 'core' | null>(null);
 	let phonemeProgress = $state<LoadProgress | null>(null);
 	let coreDownloadPct = $state<number | null>(null);
 	let removingPhoneme = $state<SupportedPhonemeLang | 'all' | null>(null);
+	let downloadingVad = $state(false);
+	let vadDownloadPct = $state<number | null>(null);
+	let removingVad = $state(false);
+
+	const IPA_MODE_OPTIONS: { value: PronIpaMode; label: string }[] = [
+		{ value: 'never', label: 'Soha' },
+		{ value: 'word', label: 'Szónál' },
+		{ value: 'always', label: 'Mindig' }
+	];
+
+	const RECORD_MODE_OPTIONS: { value: PronRecordMode; label: string }[] = [
+		{ value: 'auto', label: 'Auto' },
+		{ value: 'manual', label: 'Kézi' }
+	];
+
+	let activeRecordMode = $derived(resolvePronunciationRecordMode(settings.pronRecordMode));
 
 	function stopSamplePlayback() {
 		stopPiperPlayback();
@@ -277,6 +299,52 @@
 			toast.error('Nem sikerült törölni a modelleket.');
 		} finally {
 			removingPhoneme = null;
+		}
+	}
+
+	async function downloadVad() {
+		if (downloadingVad || removingVad) return;
+		downloadingVad = true;
+		vadDownloadPct = 0;
+		beginDownloadToast('Silero VAD v5 letöltése…');
+		let lastAt = 0;
+		let lastPct = -1;
+		try {
+			await downloadSileroVad((fraction) => {
+				const now = performance.now();
+				const pct = Math.round(fraction * 100);
+				if (pct === 100 || (now - lastAt >= 120 && pct !== lastPct)) {
+					lastAt = now;
+					lastPct = pct;
+					vadDownloadPct = pct;
+					updateDownloadToast(fraction);
+				}
+			});
+			await refreshAll();
+			toast.success('Silero VAD v5 letöltve.');
+		} catch (e) {
+			toast.error(
+				'Nem sikerült letölteni a Silero VAD v5 modellt',
+				e instanceof Error ? e.message : 'Ellenőrizd az internetkapcsolatot!'
+			);
+		} finally {
+			endDownloadToast();
+			downloadingVad = false;
+			vadDownloadPct = null;
+		}
+	}
+
+	async function deleteVad() {
+		if (downloadingVad || removingVad) return;
+		removingVad = true;
+		try {
+			await removeSileroVad();
+			await refreshAll();
+			toast.success('Silero VAD v5 törölve a helyi tárhelyből.');
+		} catch {
+			toast.error('Nem sikerült törölni a Silero VAD v5 modellt.');
+		} finally {
+			removingVad = false;
 		}
 	}
 
@@ -517,6 +585,166 @@
 
 				</div>
 			{/each}
+		</div>
+	</section>
+
+	<section aria-labelledby="ai-vad-heading">
+		<div class="mb-2 flex items-baseline justify-between gap-2 px-1">
+			<h3
+				id="ai-vad-heading"
+				class="text-[12px] font-extrabold tracking-wider text-stone-400 uppercase dark:text-stone-500"
+			>
+				Beszédészlelés
+			</h3>
+		</div>
+
+		<div class="rounded-2xl border border-stone-200 bg-white px-3.5 py-2.5 dark:border-white/10 dark:bg-stone-900">
+			<div class="flex items-center gap-2.5">
+				<div class="min-w-0 flex-1">
+					<div class="flex flex-wrap items-baseline gap-x-1.5">
+						<span class="text-[14px] font-extrabold text-ink-900 dark:text-white">
+							Silero VAD v5
+						</span>
+						<span class="text-[11px] font-semibold tabular-nums">
+							{#if phonemeStatus.vadCached}
+								<span class="inline-flex items-center gap-0.5 text-emerald-600 dark:text-emerald-400">
+									<Check size={12} strokeWidth={3} aria-hidden="true" /> Letöltve
+								</span>
+							{:else}
+								<span class="text-stone-400 dark:text-stone-500">~{String(SILERO_VAD_SIZE_MB).replace('.', ',')} MB</span>
+							{/if}
+						</span>
+					</div>
+					<p class="mt-0.5 text-[11px] font-medium text-stone-400 dark:text-stone-500">
+						Pontos beszédkezdet és csendérzékelés (nincs letöltve: RMS tartalék).
+					</p>
+				</div>
+
+				{#if phonemeStatus.vadCached}
+					<button
+						type="button"
+						disabled={downloadingVad || removingVad}
+						onclick={() => void deleteVad()}
+						aria-label="Silero VAD v5 törlése"
+						title="Silero VAD v5 törlése"
+						class="grid size-8 shrink-0 place-items-center rounded-xl text-stone-400 transition hover:bg-red-50 hover:text-red-600 disabled:opacity-40 dark:text-stone-500 dark:hover:bg-red-500/15 dark:hover:text-red-400"
+					>
+						<Trash2 size={15} aria-hidden="true" />
+					</button>
+				{:else}
+					<button
+						type="button"
+						disabled={downloadingVad || removingVad}
+						onclick={() => void downloadVad()}
+						class="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-xl bg-stone-100 px-3 text-[12px] font-bold text-ink-900 transition hover:bg-stone-200 active:scale-[0.97] disabled:opacity-40 dark:bg-white/10 dark:text-white dark:hover:bg-white/15"
+					>
+						{#if downloadingVad}
+							<LoaderCircle size={14} class="animate-spin" aria-hidden="true" />
+							<span class="tabular-nums">{vadDownloadPct ?? 0}%</span>
+						{:else}
+							<Download size={14} aria-hidden="true" />
+							<span>Letöltés</span>
+						{/if}
+					</button>
+				{/if}
+			</div>
+		</div>
+	</section>
+
+	<section aria-labelledby="ai-pron-heading">
+		<div class="mb-2 flex items-baseline justify-between gap-2 px-1">
+			<h3
+				id="ai-pron-heading"
+				class="text-[12px] font-extrabold tracking-wider text-stone-400 uppercase dark:text-stone-500"
+			>
+				Kiejtés gyakorlás
+			</h3>
+		</div>
+
+		<div class="divide-y divide-stone-100 rounded-2xl border border-stone-200 bg-white dark:divide-white/10 dark:border-white/10 dark:bg-stone-900">
+			<div class="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5">
+				<span class="text-[14px] font-semibold text-ink-900 dark:text-white">
+					Fonetikus átírás
+				</span>
+				<div
+					role="group"
+					aria-label="Fonetikus átírás megjelenítése"
+					class="inline-flex shrink-0 rounded-xl bg-stone-100 p-0.5 dark:bg-white/10"
+				>
+					{#each IPA_MODE_OPTIONS as opt (opt.value)}
+						{@const selected = settings.pronIpaMode === opt.value}
+						<button
+							type="button"
+							aria-pressed={selected}
+							onclick={() => (settings.pronIpaMode = opt.value)}
+							class={[
+								'h-7 rounded-[10px] px-2.5 text-[12px] font-bold transition active:scale-[0.97] motion-reduce:transition-none',
+								selected
+									? 'bg-white text-ink-900 shadow-sm dark:bg-stone-800 dark:text-white'
+									: 'text-stone-500 hover:text-ink-900 dark:text-stone-400 dark:hover:text-white'
+							]}
+						>
+							{opt.label}
+						</button>
+					{/each}
+				</div>
+			</div>
+
+			<div class="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5">
+				<span class="text-[14px] font-semibold text-ink-900 dark:text-white">
+					Alap felvételi mód
+				</span>
+				<div
+					role="group"
+					aria-label="Alap felvételi mód"
+					class="inline-flex shrink-0 rounded-xl bg-stone-100 p-0.5 dark:bg-white/10"
+				>
+					{#each RECORD_MODE_OPTIONS as opt (opt.value)}
+						{@const selected = activeRecordMode === opt.value}
+						<button
+							type="button"
+							aria-pressed={selected}
+							onclick={() => (settings.pronRecordMode = opt.value)}
+							class={[
+								'h-7 rounded-[10px] px-2.5 text-[12px] font-bold transition active:scale-[0.97] motion-reduce:transition-none',
+								selected
+									? 'bg-white text-ink-900 shadow-sm dark:bg-stone-800 dark:text-white'
+									: 'text-stone-500 hover:text-ink-900 dark:text-stone-400 dark:hover:text-white'
+							]}
+						>
+							{opt.label}
+						</button>
+					{/each}
+				</div>
+			</div>
+
+			<div class="flex items-center justify-between gap-3 px-3.5 py-2.5">
+				<span class="text-[14px] font-semibold text-ink-900 dark:text-white">
+					Élő mondatkövetés
+				</span>
+				<Toggle bind:checked={settings.pronLiveTracking} label="Élő mondatkövetés" />
+			</div>
+
+			<div class="flex items-center justify-between gap-3 px-3.5 py-2.5">
+				<span class="text-[14px] font-semibold text-ink-900 dark:text-white">
+					Hangsúlycsíkok
+				</span>
+				<Toggle bind:checked={settings.pronShowStressBars} label="Hangsúlycsíkok" />
+			</div>
+
+			<div class="flex items-center justify-between gap-3 px-3.5 py-2.5">
+				<span class="text-[14px] font-semibold text-ink-900 dark:text-white">
+					Automatikus újrahallgatás
+				</span>
+				<Toggle bind:checked={settings.pronAutoResume} label="Automatikus újrahallgatás" />
+			</div>
+
+			<div class="flex items-center justify-between gap-3 px-3.5 py-2.5">
+				<span class="text-[14px] font-semibold text-ink-900 dark:text-white">
+					Segédszövegek
+				</span>
+				<Toggle bind:checked={settings.pronShowHints} label="Segédszövegek" />
+			</div>
 		</div>
 	</section>
 </div>
