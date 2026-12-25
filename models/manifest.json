@@ -6,7 +6,7 @@
     "it",
     "es"
   ],
-  "totalBytes": 119338910,
+  "totalBytes": 121543013,
   "files": {
     "adapters/de.f32": {
       "bytes": 323088,
@@ -83,6 +83,10 @@
     "models/pronunciada-it.bin": {
       "bytes": 3949240,
       "sha256": "65fe5ccdacd53b7082810ca11d6524dda66d1b0ee0340889076357ca19ea4be7"
+    },
+    "models/silero_vad_v5.onnx": {
+      "bytes": 2204103,
+      "sha256": "f6f4407b41e05e277e7f5cfd9b9ae957b1dfe763c6076a934734c0b448e09b31"
     },
     "ort/ort-wasm-simd-threaded.mjs": {
       "bytes": 24738,
