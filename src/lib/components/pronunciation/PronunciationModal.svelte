@@ -780,7 +780,7 @@
 							{#each liveState.words as lw, wi (`live-${wi}-${lw.text}`)}
 								<span
 									class={[
-										'inline-block transition-colors duration-150',
+										'inline-block whitespace-nowrap transition-colors duration-150',
 										liveWordClass(lw.status)
 									]}
 								>{lw.text}</span>
@@ -802,7 +802,7 @@
 								{@const expectedIdx = twSyls.findIndex((s) => s.stress === 1)}
 								<span
 									class={[
-										'inline-flex flex-wrap items-baseline',
+										'inline-flex flex-nowrap items-baseline whitespace-nowrap',
 										wd.omitted ? 'rounded-lg bg-red-500/10 px-1 line-through decoration-red-500/70 decoration-2' : ''
 									]}
 									title={wd.omitted ? 'Ez a szó kimaradt a mondatból' : `${wd.text}: ${wd.scorePct}%`}
@@ -836,7 +836,7 @@
 					{:else if previewWords.length > 0}
 						<div class={['font-display flex flex-wrap items-baseline justify-center gap-x-2.5 gap-y-1.5 font-extrabold tracking-tight text-ink-900 dark:text-white', wordFontClass]}>
 							{#each previewWords as pw, wi (`prev-${wi}-${pw.text}`)}
-								<span class="inline-flex flex-wrap items-baseline">
+								<span class="inline-flex flex-nowrap items-baseline whitespace-nowrap">
 									{#if pw.segments.length > 0}
 										{#each pw.segments as seg, si (`${wi}-${si}-${seg.text}`)}
 											{@const sylIdx = syllableIndexInWord(pw.syllables, seg.phoneIndices[0] ?? -1)}
