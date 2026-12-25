@@ -40,6 +40,8 @@ export interface StableMicRecorder {
 	start(optsOrOnLevel?: StableMicStartOptions | ((sample: MicLevelSample) => void)): Promise<void>;
 	stop(opts?: TrimOptions): Promise<StableMicResult>;
 	cancel(): void;
+	/** A gyorsítótárazott AudioContext végleges bezárása (pl. modal bezárásakor). */
+	dispose(): void;
 }
 
 /** A mikrofonhibák emberi, magyar nyelvű üzenetté alakítása. */
@@ -169,7 +171,14 @@ export function createStableMicRecorder(defaultOpts: TrimOptions = {}): StableMi
 	let stopping = false;
 	let sessionId = 0;
 
-	const cleanup = () => {
+	const closeContext = () => {
+		if (ctx && ctx.state !== 'closed') {
+			void ctx.close().catch(() => {});
+		}
+		ctx = null;
+	};
+
+	const cleanup = (keepContext = true) => {
 		try {
 			processor?.disconnect();
 		} catch {
@@ -199,15 +208,14 @@ export function createStableMicRecorder(defaultOpts: TrimOptions = {}): StableMi
 				}
 			}
 		}
-		if (ctx && ctx.state !== 'closed') {
-			void ctx.close().catch(() => {});
+		if (!keepContext) {
+			closeContext();
 		}
 		processor = null;
 		highpass = null;
 		silentGain = null;
 		source = null;
 		stream = null;
-		ctx = null;
 		recording = false;
 		stopping = false;
 	};
@@ -237,7 +245,10 @@ export function createStableMicRecorder(defaultOpts: TrimOptions = {}): StableMi
 					globalThis.AudioContext ||
 					(globalThis as unknown as { webkitAudioContext: typeof AudioContext })
 						.webkitAudioContext;
-				ctx = new AudioCtx();
+				// A nyitott AudioContext újrafelhasználása csökkenti az indítási késleltetést.
+				if (!ctx || ctx.state === 'closed') {
+					ctx = new AudioCtx();
+				}
 				if (ctx.state === 'suspended') {
 					await ctx.resume();
 				}
@@ -253,7 +264,8 @@ export function createStableMicRecorder(defaultOpts: TrimOptions = {}): StableMi
 				highpass.frequency.value = 80;
 				highpass.Q.value = 0.707;
 
-				processor = ctx.createScriptProcessor(2048, 1, 1);
+				// Kisebb (1024) puffer: feleakkora késleltetés az első hangminta rögzítéséig.
+				processor = ctx.createScriptProcessor(1024, 1, 1);
 				processor.onaudioprocess = (ev) => {
 					if (!recording || mySession !== sessionId) return;
 					const data = ev.inputBuffer.getChannelData(0);
@@ -284,11 +296,12 @@ export function createStableMicRecorder(defaultOpts: TrimOptions = {}): StableMi
 				// A silentGain megakadályozza, hogy a böngésző szemétgyűjtője leállítsa a hanggráfot.
 				silentGain = ctx.createGain();
 				silentGain.gain.value = 0;
+				// A recording zászlót még a gráf bekötése előtt beállítjuk, így az első puffer sem vész el.
+				recording = true;
 				source.connect(highpass);
 				highpass.connect(processor);
 				processor.connect(silentGain);
 				silentGain.connect(ctx.destination);
-				recording = true;
 			} catch (err) {
 				if (mySession === sessionId) cleanup();
 				throw err;
@@ -339,7 +352,13 @@ export function createStableMicRecorder(defaultOpts: TrimOptions = {}): StableMi
 		cancel(): void {
 			sessionId += 1;
 			chunks = [];
-			cleanup();
+			cleanup(true);
+		},
+
+		dispose(): void {
+			sessionId += 1;
+			chunks = [];
+			cleanup(false);
 		}
 	};
 }

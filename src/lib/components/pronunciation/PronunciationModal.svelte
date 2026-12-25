@@ -66,12 +66,12 @@
 
 	const BASE_RECORD_MS = 8000;
 	const MAX_SENTENCE_RECORD_MS = 30000;
-	const AUTO_STOP_MIN_SPEECH_MS = 140;
-	const AUTO_STOP_WORD_SILENCE_MS = 1000;
-	const AUTO_STOP_SENTENCE_SILENCE_MS = 1800;
-	const AUTO_STOP_LIVE_DONE_SILENCE_MS = 650;
-	const AUTO_STOP_LIVE_DONE_FALLBACK_MS = 1100;
-	const AUTO_STOP_MIN_RMS = 0.01;
+	const AUTO_STOP_START_GUARD_MS = 350;
+	const AUTO_STOP_MIN_SPEECH_MS = 280;
+	const AUTO_STOP_WORD_SILENCE_MS = 1300;
+	const AUTO_STOP_SENTENCE_SILENCE_MS = 2400;
+	const AUTO_STOP_LIVE_DONE_SILENCE_MS = 1100;
+	const AUTO_STOP_MIN_RMS = 0.014;
 	const AUTO_STOP_MAX_RMS = 0.05;
 	const LIVE_SLOW_FEED_MS = 1200;
 	const LIVE_HARD_SLOW_FEED_MS = 2000;
@@ -90,6 +90,7 @@
 	let coachReady = $state(false);
 	let loadProgress = $state<LoadProgress | null>(null);
 	let wordCheck = $state.raw<WordCheckResult | null>(null);
+	let startingMic = $state(false);
 	let recording = $state(false);
 	let scoring = $state(false);
 	let result = $state.raw<CoachingResult | null>(null);
@@ -335,6 +336,7 @@
 		stopRecordTimers();
 		mic?.cancel();
 		cancelLiveSession();
+		startingMic = false;
 		recording = false;
 	}
 
@@ -354,6 +356,7 @@
 		scoreSeq += 1;
 		stopAllAudio();
 		cancelRecording();
+		mic?.dispose();
 		onClose();
 	}
 
@@ -438,6 +441,7 @@
 				schedulePhonemeCoachRelease();
 				stopAllAudio();
 				cancelRecording();
+				mic?.dispose();
 				return;
 			}
 			void initForWord(targetWord, targetLang);
@@ -522,7 +526,7 @@
 	}
 
 	async function toggleMic() {
-		if (loading || scoring || initFailed || !coach || !mic) return;
+		if (loading || scoring || startingMic || initFailed || !coach || !mic) return;
 		errorMsg = null;
 		noticeMsg = null;
 
@@ -540,13 +544,14 @@
 			let autoStopTriggered = false;
 			let speechMs = 0;
 			let silenceMs = 0;
-			let noiseFloor = 0.005;
+			let noiseFloor = 0.006;
 			let slowFeedCount = 0;
-			let liveDoneAt: number | null = null;
+			let startedAt = 0;
 
 			stopAllAudio();
 			liveFeedChain = Promise.resolve();
 			liveState = null;
+			startingMic = true;
 
 			const isLiveDone = (state: LiveState | null): boolean => {
 				if (!state || state.words.length === 0) return false;
@@ -569,11 +574,17 @@
 				scheduleLevel(sample.level);
 				if (autoStopTriggered || !recording || myRecordSeq !== recordSessionSeq) return;
 
+				// Az első rövid időszakban még ne számolja a leállást (gombkattintás, asztalkoppanás ellen).
+				if (startedAt === 0 || performance.now() - startedAt < AUTO_STOP_START_GUARD_MS) {
+					if (sample.rms < 0.025) noiseFloor = noiseFloor * 0.85 + sample.rms * 0.15;
+					return;
+				}
+
 				// Csak a halk ablakokból frissítjük a háttérzajszintet, hogy a beszéd ne tolja fel.
 				if (sample.rms < 0.025) {
 					noiseFloor = noiseFloor * 0.9 + sample.rms * 0.1;
 				}
-				const speechThr = Math.min(AUTO_STOP_MAX_RMS, Math.max(AUTO_STOP_MIN_RMS, noiseFloor * 2.2));
+				const speechThr = Math.min(AUTO_STOP_MAX_RMS, Math.max(AUTO_STOP_MIN_RMS, noiseFloor * 2.5));
 				const liveDone = isLiveDone(liveState);
 
 				if (sample.rms >= speechThr) {
@@ -581,7 +592,7 @@
 					silenceMs = 0;
 					return;
 				}
-				// Ha az élő követés már elért az utolsó szóig, halk mikrofonnál is induljon a csend-számláló.
+				// Ha még nem volt elég beszéd, csak akkor indítsunk csend-számlálót, ha a live már elérte a végét.
 				if (!liveDone && speechMs < AUTO_STOP_MIN_SPEECH_MS) return;
 
 				silenceMs += sample.chunkMs;
@@ -611,11 +622,6 @@
 										const tookMs = performance.now() - t0;
 										if (myLiveSeq !== liveSeq || activeLive !== sess) return;
 										liveState = nextState;
-										if (isLiveDone(nextState)) {
-											if (liveDoneAt === null) liveDoneAt = performance.now();
-										} else {
-											liveDoneAt = null;
-										}
 										// Futásidejű lassulásvédelem: ha az eszközön túl lassú a live követés,
 										// leállítjuk a felvétel közbeni elemzést, és marad az automatikus csend-leállítás.
 										if (tookMs >= LIVE_SLOW_FEED_MS) slowFeedCount += 1;
@@ -632,17 +638,15 @@
 				});
 				if (seqAtStart !== runSeq || !open) {
 					mic.cancel();
+					startingMic = false;
 					return;
 				}
+				startingMic = false;
 				recording = true;
 				recordStartedAt = performance.now();
+				startedAt = recordStartedAt;
 				recordTimer = setInterval(() => {
-					const now = performance.now();
-					if (liveDoneAt !== null && now - liveDoneAt >= AUTO_STOP_LIVE_DONE_FALLBACK_MS) {
-						triggerAutoStop();
-						return;
-					}
-					if (now - recordStartedAt >= limitMs) {
+					if (performance.now() - recordStartedAt >= limitMs) {
 						triggerAutoStop();
 					}
 				}, 100);
@@ -667,6 +671,7 @@
 				}
 			} catch (e) {
 				if (seqAtStart !== runSeq || !open) return;
+				startingMic = false;
 				stopRecordTimers();
 				cancelLiveSession();
 				recording = false;
@@ -1074,9 +1079,9 @@
 
 				<button
 					type="button"
-					disabled={loading || scoring || initFailed || (!ready && !recording)}
+					disabled={loading || scoring || startingMic || initFailed || (!ready && !recording)}
 					onclick={() => void toggleMic()}
-					aria-label={recording ? 'Felvétel vége' : 'Felvétel kezdése'}
+					aria-label={recording ? 'Felvétel vége' : startingMic ? 'Mikrofon indítása' : 'Felvétel kezdése'}
 					class={[
 						'grid size-16 place-items-center rounded-full text-white shadow-lg transition active:scale-95 disabled:opacity-45 motion-reduce:transition-none',
 						recording
@@ -1084,7 +1089,7 @@
 							: 'bg-brand-600 shadow-brand-600/30 hover:bg-brand-700 dark:bg-brand-500 dark:hover:bg-brand-400'
 					]}
 				>
-					{#if scoring}
+					{#if scoring || startingMic}
 						<LoaderCircle size={26} class="animate-spin" aria-hidden="true" />
 					{:else if recording}
 						<Square size={22} fill="currentColor" aria-hidden="true" />
