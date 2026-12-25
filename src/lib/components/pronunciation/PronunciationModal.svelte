@@ -66,12 +66,13 @@
 
 	const BASE_RECORD_MS = 8000;
 	const MAX_SENTENCE_RECORD_MS = 30000;
-	const AUTO_STOP_MIN_SPEECH_MS = 160;
+	const AUTO_STOP_MIN_SPEECH_MS = 140;
 	const AUTO_STOP_WORD_SILENCE_MS = 1000;
-	const AUTO_STOP_SENTENCE_SILENCE_MS = 2000;
-	const AUTO_STOP_LIVE_DONE_SILENCE_MS = 700;
-	const AUTO_STOP_MIN_RMS = 0.018;
-	const AUTO_STOP_MAX_RMS = 0.06;
+	const AUTO_STOP_SENTENCE_SILENCE_MS = 1800;
+	const AUTO_STOP_LIVE_DONE_SILENCE_MS = 650;
+	const AUTO_STOP_LIVE_DONE_FALLBACK_MS = 1100;
+	const AUTO_STOP_MIN_RMS = 0.01;
+	const AUTO_STOP_MAX_RMS = 0.05;
 	const LIVE_SLOW_FEED_MS = 1200;
 	const LIVE_HARD_SLOW_FEED_MS = 2000;
 	const BAR_WEIGHTS = [0.55, 0.85, 1.0, 0.8, 0.5];
@@ -105,7 +106,6 @@
 	let playingMine = $state(false);
 	let playingWordIdx = $state<number | null>(null);
 	let micLevel = $state(0);
-	let recordElapsedMs = $state(0);
 
 	let runSeq = 0;
 	let scoreSeq = 0;
@@ -264,8 +264,6 @@
 	});
 	let liveStumble = $derived(Boolean(recording && liveState && liveState.matchQuality < 0.45));
 
-	let elapsedLabel = $derived(`${(recordElapsedMs / 1000).toFixed(1).replace('.', ',')} mp`);
-
 	function liveWordClass(status: string): string {
 		if (status === 'correct') return 'text-emerald-600 dark:text-emerald-400';
 		if (status === 'active') return 'rounded-lg bg-brand-500/15 px-1 text-brand-700 ring-1 ring-brand-500/35 dark:text-brand-300';
@@ -309,7 +307,6 @@
 		}
 		pendingLevel = 0;
 		micLevel = 0;
-		recordElapsedMs = 0;
 	}
 
 	function stopAllAudio() {
@@ -543,12 +540,26 @@
 			let autoStopTriggered = false;
 			let speechMs = 0;
 			let silenceMs = 0;
-			let noiseFloor = 0.008;
+			let noiseFloor = 0.005;
 			let slowFeedCount = 0;
+			let liveDoneAt: number | null = null;
 
 			stopAllAudio();
 			liveFeedChain = Promise.resolve();
 			liveState = null;
+
+			const isLiveDone = (state: LiveState | null): boolean => {
+				if (!state || state.words.length === 0) return false;
+				if (state.currentWordIndex === -1) return true;
+				const last = state.words[state.words.length - 1];
+				return Boolean(last && (last.status === 'spoken' || last.status === 'correct'));
+			};
+
+			const triggerAutoStop = () => {
+				if (autoStopTriggered || !recording || myRecordSeq !== recordSessionSeq) return;
+				autoStopTriggered = true;
+				void finishAndScore();
+			};
 
 			const handleLevelAndAutoStop = (sample: {
 				level: number;
@@ -559,32 +570,29 @@
 				if (autoStopTriggered || !recording || myRecordSeq !== recordSessionSeq) return;
 
 				// Csak a halk ablakokból frissítjük a háttérzajszintet, hogy a beszéd ne tolja fel.
-				if (sample.rms < 0.035) {
+				if (sample.rms < 0.025) {
 					noiseFloor = noiseFloor * 0.9 + sample.rms * 0.1;
 				}
-				const speechThr = Math.min(AUTO_STOP_MAX_RMS, Math.max(AUTO_STOP_MIN_RMS, noiseFloor * 2.4));
+				const speechThr = Math.min(AUTO_STOP_MAX_RMS, Math.max(AUTO_STOP_MIN_RMS, noiseFloor * 2.2));
+				const liveDone = isLiveDone(liveState);
 
 				if (sample.rms >= speechThr) {
 					speechMs += sample.chunkMs;
 					silenceMs = 0;
 					return;
 				}
-				if (speechMs < AUTO_STOP_MIN_SPEECH_MS) return;
+				// Ha az élő követés már elért az utolsó szóig, halk mikrofonnál is induljon a csend-számláló.
+				if (!liveDone && speechMs < AUTO_STOP_MIN_SPEECH_MS) return;
 
 				silenceMs += sample.chunkMs;
-				const lastLiveWord = liveState?.words?.[liveState.words.length - 1];
-				const liveReachedEnd = Boolean(
-					lastLiveWord && (lastLiveWord.status === 'spoken' || lastLiveWord.status === 'correct')
-				);
 				const silenceLimit = !isSentence
 					? AUTO_STOP_WORD_SILENCE_MS
-					: liveReachedEnd
+					: liveDone
 						? AUTO_STOP_LIVE_DONE_SILENCE_MS
 						: AUTO_STOP_SENTENCE_SILENCE_MS;
 
 				if (silenceMs >= silenceLimit) {
-					autoStopTriggered = true;
-					void finishAndScore();
+					triggerAutoStop();
 				}
 			};
 
@@ -603,6 +611,11 @@
 										const tookMs = performance.now() - t0;
 										if (myLiveSeq !== liveSeq || activeLive !== sess) return;
 										liveState = nextState;
+										if (isLiveDone(nextState)) {
+											if (liveDoneAt === null) liveDoneAt = performance.now();
+										} else {
+											liveDoneAt = null;
+										}
 										// Futásidejű lassulásvédelem: ha az eszközön túl lassú a live követés,
 										// leállítjuk a felvétel közbeni elemzést, és marad az automatikus csend-leállítás.
 										if (tookMs >= LIVE_SLOW_FEED_MS) slowFeedCount += 1;
@@ -623,12 +636,14 @@
 				}
 				recording = true;
 				recordStartedAt = performance.now();
-				recordElapsedMs = 0;
 				recordTimer = setInterval(() => {
-					const elapsed = performance.now() - recordStartedAt;
-					recordElapsedMs = elapsed;
-					if (elapsed >= limitMs) {
-						void finishAndScore();
+					const now = performance.now();
+					if (liveDoneAt !== null && now - liveDoneAt >= AUTO_STOP_LIVE_DONE_FALLBACK_MS) {
+						triggerAutoStop();
+						return;
+					}
+					if (now - recordStartedAt >= limitMs) {
+						triggerAutoStop();
 					}
 				}, 100);
 
@@ -759,7 +774,7 @@
 	>
 		<div class="relative flex flex-col">
 			<div class="flex flex-col overflow-y-auto text-center" aria-live="polite">
-				<div class="m-auto w-full pb-36">
+				<div class="m-auto w-full pt-2 pb-28">
 					{#if recording && liveState && liveState.words.length > 1}
 						<p class={['font-display flex flex-wrap items-baseline justify-center gap-x-2 gap-y-1 font-extrabold tracking-tight', wordFontClass]}>
 							{#each liveState.words as lw, wi (`live-${wi}-${lw.text}`)}
@@ -808,7 +823,7 @@
 												]}
 											>{seg.text}</button>
 											{#if line}
-												<span aria-hidden="true" class={['absolute right-0.5 bottom-0.5 left-0.5 h-[3px] rounded-full', line.cls]}></span>
+												<span aria-hidden="true" class={['absolute right-0 bottom-0.5 left-0 h-[3px] rounded-full', line.cls]}></span>
 											{/if}
 										</span>
 									{/each}
@@ -1005,12 +1020,12 @@
 							</ul>
 						{/if}
 
-						{#if lowVolume}
+						{#if !noticeMsg && lowVolume}
 							<p class="mt-2.5 flex items-start gap-1.5 rounded-xl bg-amber-50 px-3 py-2 text-left text-[12px] leading-snug font-semibold text-amber-800 dark:bg-amber-500/15 dark:text-amber-300">
 								<AlertTriangle size={14} class="mt-0.5 shrink-0" aria-hidden="true" />
 								<span>Halk volt a felvétel - ez rontja a pontosságot. Beszélj közelebb a mikrofonhoz!</span>
 							</p>
-						{:else if clipping}
+						{:else if !noticeMsg && clipping}
 							<p class="mt-2.5 flex items-start gap-1.5 rounded-xl bg-amber-50 px-3 py-2 text-left text-[12px] leading-snug font-semibold text-amber-800 dark:bg-amber-500/15 dark:text-amber-300">
 								<AlertTriangle size={14} class="mt-0.5 shrink-0" aria-hidden="true" />
 								<span>Túl hangos volt a felvétel - lépj kicsit távolabb a mikrofontól!</span>
@@ -1044,26 +1059,16 @@
 
 			<div class="pointer-events-none absolute inset-x-0 bottom-0">
 				<div aria-hidden="true" class="h-12 bg-gradient-to-b from-transparent to-white dark:to-stone-900"></div>
-				<div class="pointer-events-auto flex flex-col items-center bg-white pb-1 dark:bg-stone-900">
+				<div class="pointer-events-auto flex flex-col items-center bg-white pb-2 dark:bg-stone-900">
 				{#if recording}
-					<div class="mb-2 flex flex-col items-center gap-1">
-						<div class="flex h-5 items-center gap-2">
-							<div class="flex h-4 items-center gap-0.5" aria-hidden="true">
-								{#each BAR_WEIGHTS as w, i (i)}
-									{@const h = Math.max(20, Math.min(100, Math.round(micLevel * w * 130)))}
-									<span
-										class="w-1 rounded-full bg-red-500 transition-[height] duration-75 motion-reduce:transition-none"
-										style:height={`${h}%`}
-									></span>
-								{/each}
-							</div>
-							<span class="text-[11px] font-bold text-red-600 tabular-nums dark:text-red-400">
-								{elapsedLabel}
-							</span>
-						</div>
-						<span class="text-[10px] font-semibold text-stone-400 dark:text-stone-500">
-							Beszéd után magától leáll
-						</span>
+					<div class="mb-2.5 flex h-4 items-center gap-0.5" aria-hidden="true">
+						{#each BAR_WEIGHTS as w, i (i)}
+							{@const h = Math.max(20, Math.min(100, Math.round(micLevel * w * 130)))}
+							<span
+								class="w-1 rounded-full bg-red-500 transition-[height] duration-75 motion-reduce:transition-none"
+								style:height={`${h}%`}
+							></span>
+						{/each}
 					</div>
 				{/if}
 
@@ -1087,20 +1092,6 @@
 						<Mic size={26} aria-hidden="true" />
 					{/if}
 				</button>
-
-				<span class="mt-2 text-[13px] font-extrabold text-ink-900 dark:text-white">
-					{#if loading}
-						Betöltés…
-					{:else if scoring}
-						Elemzés…
-					{:else if recording}
-						Vége
-					{:else if result}
-						Újra
-					{:else}
-						Kezdés
-					{/if}
-				</span>
 				</div>
 			</div>
 		</div>
