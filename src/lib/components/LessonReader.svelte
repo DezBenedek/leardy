@@ -231,6 +231,8 @@
 				// A teljes lecke kvíz gomb a teljes szöveg nézet alján van megjelölve:
 				// a léptetős összegzés csak végigjátszás után létezik, az ugrás oda nem megbízható.
 				viewMode = 'full';
+			} else if (step.id === 'lesson-view-toggle') {
+				// A nézetváltó gomb a fejlécben mindkét nézetben látszik, így marad az aktuális nézet.
 			} else if (step.id === 'section-quiz') {
 				viewMode = 'guided';
 				const qIdx = steps.findIndex((s) => s.kind === 'quiz');
@@ -308,6 +310,7 @@
 			</p>
 		</div>
 		<IconButton
+			tutorialId="lesson-view-toggle"
 			ariaLabel={viewMode === 'guided' ? 'Váltás teljes szöveg nézetre' : 'Váltás léptetős tanulásra'}
 			title={viewMode === 'guided' ? 'Teljes szöveg' : 'Léptetős tanulás'}
 			size={44}
