@@ -1263,16 +1263,32 @@
 			<div class="flex flex-col overflow-y-auto text-center" aria-live="polite">
 				<div class={['m-auto w-full pt-2', isAutoMode ? 'pb-24' : 'pb-28']}>
 					{#if recording && liveState && liveState.words.length > 1}
-						<p class={['font-display flex flex-wrap items-baseline justify-center gap-x-2 gap-y-1 font-extrabold tracking-tight', wordFontClass]}>
+						<div class={['font-display flex flex-wrap items-baseline justify-center gap-x-2.5 gap-y-1.5 font-extrabold tracking-tight', wordFontClass]}>
 							{#each liveState.words as lw, wi (`live-${wi}-${lw.text}`)}
+								{@const pw = previewWords.length === liveState.words.length ? previewWords[wi] : null}
 								<span
 									class={[
-										'inline-block whitespace-nowrap transition-colors duration-150',
+										'inline-flex flex-nowrap items-baseline whitespace-nowrap transition-colors duration-150',
 										liveWordClass(lw.status)
 									]}
-								>{lw.text}</span>
+								>
+									{#if pw && pw.segments.length > 0}
+										{#each pw.segments as seg, si (`live-${wi}-${si}-${seg.text}`)}
+											{@const sylIdx = syllableIndexInWord(pw.syllables, seg.phoneIndices[0] ?? -1)}
+											{@const line = stressLineForWord(sylIdx, pw.syllables.length, pw.stressedIndex, null)}
+											<span class="relative inline-block pb-1.5" title={line?.title}>
+												<span>{seg.text}</span>
+												{#if line}
+													<span aria-hidden="true" class={['absolute right-0 bottom-0.5 left-0 h-[3px] rounded-full', line.cls]}></span>
+												{/if}
+											</span>
+										{/each}
+									{:else}
+										<span class="pb-1.5">{lw.text}</span>
+									{/if}
+								</span>
 							{/each}
-						</p>
+						</div>
 						<p class={[
 							'mt-1.5 text-[11px] font-semibold',
 							liveStumble ? 'text-amber-600 dark:text-amber-400' : 'text-stone-400 dark:text-stone-500'
