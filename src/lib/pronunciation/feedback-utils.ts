@@ -2,15 +2,16 @@ import type {
 	CoachingResult,
 	GraphemeSegment,
 	PhoneDiagnosis,
-	PronunciadaTarget,
 	ScoreColor,
 	SegmentStatus,
-	TargetSyllable,
-	WordCheckResult
+	StressResult,
+	TargetSyllable
 } from 'phoneme-engine';
 
 export interface SegmentDetail {
 	index: number;
+	wordIndex: number;
+	wordText: string;
 	text: string;
 	phoneIndices: number[];
 	color: ScoreColor;
@@ -23,12 +24,28 @@ export interface SegmentDetail {
 	phones: PhoneDiagnosis[];
 }
 
+export interface WordDetail {
+	index: number;
+	text: string;
+	scorePct: number;
+	color: ScoreColor;
+	omitted: boolean;
+	start: number;
+	end: number;
+	segments: SegmentDetail[];
+	stress: StressResult;
+	tips: string[];
+}
+
 export interface PronunciationSummary {
 	verdict: string;
 	scorePct: number;
 	okPhones: number;
 	totalPhones: number;
 	issueCount: number;
+	wordCount: number;
+	omittedWordCount: number;
+	stressIssueCount: number;
 }
 
 /** Tiltott em dash (U+2014) és felesleges kötőjel-szóköz normalizálása a visszajelzésekben. */
@@ -44,60 +61,6 @@ export function sanitizeTipText(text: string): string {
 		.replace(/\s+:/g, ':')
 		.replace(/\(\s*\)/g, '')
 		.trim();
-}
-
-export interface PhraseToken {
-	token: string;
-	offset: number;
-}
-
-/** Szavakra bontás a szövegben elfoglalt kezdőpozícióval (több szavas kifejezéshez). */
-export function splitPhraseTokens(text: string): PhraseToken[] {
-	return Array.from(text.matchAll(/\S+/g)).map((m) => ({ token: m[0], offset: m.index ?? 0 }));
-}
-
-/**
- * Szavankénti ellenőrzésekből egy több szavas célállomány összeállítása.
- * A motor a checkWord-et egyetlen szóra értelmezi, ezért a kifejezést
- * (pl. „boarding pass”) szóról szóra kell ellenőrizni és összerakni.
- */
-export function combineWordChecks(phrase: string, checks: WordCheckResult[]): WordCheckResult {
-	const lang = checks[0]?.lang ?? 'en';
-	const tokens = splitPhraseTokens(phrase);
-	const warnings = [...new Set(checks.flatMap((c) => c.warnings))];
-	const words = checks.map((c, i) => {
-		const src = c.target.words[0];
-		const tok = tokens[i];
-		const text = src?.text ?? tok?.token ?? c.word;
-		const offset = tok?.offset ?? 0;
-		return {
-			text,
-			char_span: [offset, offset + text.length] as [number, number],
-			syllables: src?.syllables ?? [],
-			alternatives: src?.alternatives ?? [],
-			uncertain: src?.uncertain ?? c.oov,
-			oov: src?.oov ?? c.oov
-		};
-	});
-	const target: PronunciadaTarget = {
-		format: 'pronunciada-target',
-		version: 1,
-		lang,
-		text: phrase,
-		warnings,
-		words
-	};
-	return {
-		word: phrase,
-		lang,
-		inDictionary: checks.every((c) => c.inDictionary),
-		oov: checks.some((c) => c.oov),
-		usedFallback: checks.some((c) => c.usedFallback),
-		ipaPreview: checks.map((c) => c.ipaPreview).join(' '),
-		phones: checks.flatMap((c) => c.phones),
-		warnings,
-		target
-	};
 }
 
 export function syllablePhonesIpa(s: { phones: Array<{ ipa: string }> }): string {
@@ -147,12 +110,18 @@ export function buildPronunciationSummary(result: CoachingResult): Pronunciation
 	const okPhones = phones.filter((p) => p.status === 'ok').length;
 	const totalPhones = phones.length;
 	const issueCount = Math.max(0, totalPhones - okPhones);
+	const words = result.words ?? [];
+	const omittedWordCount = words.filter((w) => w.omitted).length;
+	const stressIssueCount = words.filter((w) => w.stress?.issue).length;
 	return {
 		verdict: verdictForScore(result.overallScore),
 		scorePct: Math.round(result.overallScore * 100),
 		okPhones,
 		totalPhones,
-		issueCount
+		issueCount,
+		wordCount: words.length,
+		omittedWordCount,
+		stressIssueCount
 	};
 }
 
@@ -197,36 +166,96 @@ function pickWorstPhone(phones: PhoneDiagnosis[]): PhoneDiagnosis | null {
 	return phones.reduce((worst, cur) => (cur.prob < worst.prob ? cur : worst), phones[0]);
 }
 
-export function buildSegmentDetails(result: CoachingResult): SegmentDetail[] {
-	const allPhones = result.debug.phones;
-	return result.segments.map((seg, index) => {
-		const phones = seg.phoneIndices
-			.map((pi) => allPhones[pi])
-			.filter((p): p is PhoneDiagnosis => Boolean(p));
-		const worst = pickWorstPhone(phones);
-		const heardIpa =
-			worst && worst.status !== 'ok' && worst.heard && worst.heard !== worst.ipa
-				? worst.heard
-				: null;
-		const tip = seg.status === 'ok' ? null : buildEnrichedTip(result.word, seg, worst, seg.tipHu);
+function toSegmentDetail(
+	seg: GraphemeSegment,
+	index: number,
+	wordIndex: number,
+	wordText: string,
+	allPhones: PhoneDiagnosis[],
+	wordOmitted: boolean
+): SegmentDetail {
+	const phones = seg.phoneIndices
+		.map((pi) => allPhones[pi])
+		.filter((p): p is PhoneDiagnosis => Boolean(p));
+	const worst = pickWorstPhone(phones);
+	const heardIpa =
+		!wordOmitted && worst && worst.status !== 'ok' && worst.heard && worst.heard !== worst.ipa
+			? worst.heard
+			: null;
+	const tip =
+		seg.status === 'ok'
+			? null
+			: wordOmitted
+				? `Kimaradt a(z) „${wordText}” szó a mondatból!`
+				: buildEnrichedTip(wordText, seg, worst, seg.tipHu);
 
-		return {
-			index,
-			text: seg.text,
-			phoneIndices: seg.phoneIndices,
-			color: seg.color,
-			probPct: Math.round(seg.prob * 100),
-			status: seg.status,
-			statusLabel: segmentStatusLabel(seg.status),
-			expectedIpa: seg.ipas.join(''),
-			heardIpa,
-			tip,
-			phones
-		};
-	});
+	return {
+		index,
+		wordIndex,
+		wordText,
+		text: seg.text,
+		phoneIndices: seg.phoneIndices,
+		color: seg.color,
+		probPct: Math.round(seg.prob * 100),
+		status: seg.status,
+		statusLabel: wordOmitted ? 'Kimaradt szó' : segmentStatusLabel(seg.status),
+		expectedIpa: seg.ipas.join(''),
+		heardIpa,
+		tip,
+		phones
+	};
 }
 
-/** A legfontosabb tippek összegyűjtése duplikáció és a külön hangsúly-tipp nélkül. */
+/** Szavankénti strukturált részletnézet a motor új `result.words` mezőjéből. */
+export function buildWordDetails(result: CoachingResult): WordDetail[] {
+	const allPhones = result.debug.phones;
+	const words = result.words ?? [];
+	let segIdx = 0;
+
+	if (words.length > 0) {
+		return words.map((w, wi) => {
+			const segments = w.segments.map((seg) =>
+				toSegmentDetail(seg, segIdx++, wi, w.text, allPhones, w.omitted)
+			);
+			return {
+				index: wi,
+				text: w.text,
+				scorePct: Math.round(w.score * 100),
+				color: w.color,
+				omitted: w.omitted,
+				start: w.start,
+				end: w.end,
+				segments,
+				stress: w.stress,
+				tips: (w.tips ?? []).map(sanitizeTipText).filter(Boolean)
+			};
+		});
+	}
+
+	// Tartalék ág, ha valamiért üres a `words` mező.
+	return [
+		{
+			index: 0,
+			text: result.word,
+			scorePct: Math.round(result.overallScore * 100),
+			color: result.color,
+			omitted: false,
+			start: 0,
+			end: 0,
+			segments: result.segments.map((seg, i) =>
+				toSegmentDetail(seg, i, 0, result.word, allPhones, false)
+			),
+			stress: result.stress,
+			tips: result.tips.map(sanitizeTipText).filter(Boolean)
+		}
+	];
+}
+
+export function buildSegmentDetails(result: CoachingResult): SegmentDetail[] {
+	return buildWordDetails(result).flatMap((w) => w.segments);
+}
+
+/** A legfontosabb tippek összegyűjtése duplikáció nélkül (kimaradt szavak, hangsúly, kettős hang, fonémák). */
 export function buildPrioritizedTips(
 	result: CoachingResult,
 	details: SegmentDetail[],
@@ -234,17 +263,36 @@ export function buildPrioritizedTips(
 ): string[] {
 	const out: string[] = [];
 	const seen = new Set<string>();
-	const stressTip = result.stress.tipHu ? sanitizeTipText(result.stress.tipHu) : null;
 
 	const pushUnique = (tip: string | null) => {
 		if (!tip) return;
 		const clean = sanitizeTipText(tip);
-		if (!clean || clean === stressTip || seen.has(clean)) return;
+		if (!clean || seen.has(clean)) return;
 		seen.add(clean);
 		out.push(clean);
 	};
 
-	// Először a legrosszabb (piros/sárga) szegmensek dúsított tippjeit mutatjuk.
+	// 1. Kimaradt szavak (a legfontosabb mondatszintű hiba).
+	for (const w of result.words ?? []) {
+		if (w.omitted) {
+			pushUnique(`Kimaradt a(z) „${w.text}” szó a mondatból!`);
+			if (out.length >= maxCount) return out;
+		}
+	}
+
+	// 2. Elcsúszott szóhangsúly (ha a motor megadta a mintát is).
+	for (const w of result.words ?? []) {
+		if (w.stress?.issue && w.stress.tipHu) {
+			pushUnique(w.stress.tipHu);
+			if (out.length >= maxCount) return out;
+		}
+	}
+	if (result.stress?.issue && result.stress.tipHu) {
+		pushUnique(result.stress.tipHu);
+		if (out.length >= maxCount) return out;
+	}
+
+	// 3. A legrosszabb (piros/sárga) szegmensek dúsított tippjei.
 	const problematic = [...details]
 		.filter((d) => d.status !== 'ok' && d.tip)
 		.sort((a, b) => a.probPct - b.probPct);
@@ -253,7 +301,7 @@ export function buildPrioritizedTips(
 		if (out.length >= maxCount) return out;
 	}
 
-	// Tartalékként a motor egyéb tippjei (pl. olasz kettős mássalhangzó).
+	// 4. Tartalékként a motor egyéb tippjei (pl. olasz kettős mássalhangzó).
 	for (const rawTip of result.tips) {
 		const clean = sanitizeTipText(rawTip);
 		if (isGenericFallbackTip(clean)) continue;
@@ -264,20 +312,38 @@ export function buildPrioritizedTips(
 	return out;
 }
 
-/** Relatív szótag-hangosság (0..100%) a felvételből - minden szótaghoz azonos egységgel. */
+/** Relatív szótag-hangosság (0..100%) a leghangosabb 40 ms-os magánhangzó-mag alapján
+ *  (a motor checkAcousticStress mérésével összhangban, hogy a zárhangok ne torzítsák). */
 export function computeSyllableLevels(
 	result: CoachingResult | null,
 	audio: Float32Array | null,
 	sampleRate = 16000
 ): number[] {
 	if (!result || !audio || result.stress.syllables.length < 2) return [];
+	const winSamples = Math.max(1, Math.round(0.04 * sampleRate));
+	const hopSamples = Math.max(1, Math.round(0.005 * sampleRate));
 	const dbs = result.stress.syllables.map((s) => {
 		const i0 = Math.max(0, Math.floor(s.start * sampleRate));
 		const i1 = Math.min(audio.length, Math.floor(s.end * sampleRate));
-		if (i1 - i0 < 320) return -90;
-		let sumSq = 0;
-		for (let i = i0; i < i1; i++) sumSq += audio[i] * audio[i];
-		const rms = Math.sqrt(sumSq / (i1 - i0) + 1e-12);
+		const len = i1 - i0;
+		if (len < 320) return -90;
+		let bestMeanSq = 0;
+		if (len <= winSamples) {
+			let sumSq = 0;
+			for (let i = i0; i < i1; i++) sumSq += audio[i] * audio[i];
+			bestMeanSq = sumSq / len;
+		} else {
+			for (let start = i0; start + winSamples <= i1; start += hopSamples) {
+				let sumSq = 0;
+				for (let k = 0; k < winSamples; k++) {
+					const v = audio[start + k];
+					sumSq += v * v;
+				}
+				const meanSq = sumSq / winSamples;
+				if (meanSq > bestMeanSq) bestMeanSq = meanSq;
+			}
+		}
+		const rms = Math.sqrt(bestMeanSq + 1e-12);
 		return 20 * Math.log10(rms + 1e-9);
 	});
 	const maxDb = Math.max(...dbs);

@@ -29,8 +29,19 @@ function ensureAudioContext(): AudioContext {
 	return activeCtx;
 }
 
-/** 16 kHz mono Float32Array felvétel lejátszása átfedés nélkül, megszakíthatóan. */
-export async function playOwnPcm16k(pcm: Float32Array, rate = 1.0): Promise<void> {
+export interface OwnAudioRange {
+	/** Kezdő időpont másodpercben. */
+	startS: number;
+	/** Befejező időpont másodpercben. */
+	endS: number;
+}
+
+/** 16 kHz mono Float32Array felvétel (vagy egy megadott szórészlet) lejátszása átfedés nélkül, megszakíthatóan. */
+export async function playOwnPcm16k(
+	pcm: Float32Array,
+	rate = 1.0,
+	range?: OwnAudioRange
+): Promise<void> {
 	if (!pcm || pcm.length === 0) return;
 	stopOwnAudioPlayback();
 	const mySeq = playbackSeq;
@@ -48,6 +59,13 @@ export async function playOwnPcm16k(pcm: Float32Array, rate = 1.0): Promise<void
 	src.connect(ctx.destination);
 	activeSrc = src;
 
+	const padS = 0.06;
+	const hasRange = range && Number.isFinite(range.startS) && Number.isFinite(range.endS) && range.endS > range.startS;
+	const offsetS = hasRange ? Math.max(0, range.startS - padS) : 0;
+	const durationS = hasRange
+		? Math.max(0.08, Math.min(buf.duration - offsetS, range.endS - range.startS + 2 * padS))
+		: undefined;
+
 	await new Promise<void>((resolve) => {
 		const done = () => {
 			if (activeSrc === src) activeSrc = null;
@@ -60,7 +78,11 @@ export async function playOwnPcm16k(pcm: Float32Array, rate = 1.0): Promise<void
 		};
 		src.onended = done;
 		try {
-			src.start(0);
+			if (durationS !== undefined) {
+				src.start(0, offsetS, durationS);
+			} else {
+				src.start(0);
+			}
 		} catch {
 			done();
 		}

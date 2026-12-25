@@ -24,9 +24,16 @@ export interface StableMicResult extends ProcessedRecording {
 	cancelled: boolean;
 }
 
+export interface StableMicStartOptions {
+	/** Valós idejű hangerő-visszajelzés a szintjelzőhöz. */
+	onLevel?: (sample: MicLevelSample) => void;
+	/** Valós idejű 16 kHz mono chunk-stream (pl. élő mondatkövetéshez). */
+	onChunk?: (chunk16k: Float32Array) => void;
+}
+
 export interface StableMicRecorder {
 	readonly isRecording: boolean;
-	start(onLevel?: (sample: MicLevelSample) => void): Promise<void>;
+	start(optsOrOnLevel?: StableMicStartOptions | ((sample: MicLevelSample) => void)): Promise<void>;
 	stop(opts?: TrimOptions): Promise<StableMicResult>;
 	cancel(): void;
 }
@@ -206,8 +213,13 @@ export function createStableMicRecorder(defaultOpts: TrimOptions = {}): StableMi
 			return recording;
 		},
 
-		async start(onLevel?: (sample: MicLevelSample) => void): Promise<void> {
+		async start(
+			optsOrOnLevel?: StableMicStartOptions | ((sample: MicLevelSample) => void)
+		): Promise<void> {
 			if (recording) return;
+			const startOpts: StableMicStartOptions =
+				typeof optsOrOnLevel === 'function' ? { onLevel: optsOrOnLevel } : (optsOrOnLevel ?? {});
+			const { onLevel, onChunk } = startOpts;
 			const mySession = ++sessionId;
 			chunks = [];
 			try {
@@ -243,6 +255,10 @@ export function createStableMicRecorder(defaultOpts: TrimOptions = {}): StableMi
 					const data = ev.inputBuffer.getChannelData(0);
 					const copy = data.slice();
 					chunks.push(copy);
+
+					if (onChunk) {
+						onChunk(resampleTo16k(copy, inputSampleRate));
+					}
 
 					if (onLevel) {
 						let sumSq = 0;

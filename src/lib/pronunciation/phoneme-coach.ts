@@ -1,5 +1,13 @@
 import { browser } from '$app/environment';
-import type { CoachingResult, Lang, LoadProgress, PhonemeCoach, ScoreOptions } from 'phoneme-engine';
+import type {
+	CoachingResult,
+	Lang,
+	LiveOptions,
+	LiveSession,
+	LoadProgress,
+	PhonemeCoach,
+	ScoreOptions
+} from 'phoneme-engine';
 import { runAiExclusive } from './ai-gate';
 
 export const PHONEME_CACHE_NAME = 'phoneme-engine-v1';
@@ -25,6 +33,7 @@ export interface PhonemeCacheStatus {
 let sharedCoach: PhonemeCoach | null = null;
 const loadedLangs = new Set<Lang>();
 const loadingPromises = new Map<Lang, Promise<void>>();
+let activeLiveSessions = 0;
 
 /* Tétlenség után a worker ONNX szálkészletével együtt leáll: addig csak a
    memóriát foglalja, és a gépet is feleslegesen tartja ébren. */
@@ -41,10 +50,10 @@ function cancelIdleRelease(): void {
 /** A fonéma worker 60 másodperc tétlenség utáni automatikus leállításának ütemezése. */
 export function schedulePhonemeCoachRelease(): void {
 	cancelIdleRelease();
-	if (!sharedCoach) return;
+	if (!sharedCoach || activeLiveSessions > 0) return;
 	idleReleaseTimer = setTimeout(() => {
 		idleReleaseTimer = null;
-		resetSharedCoach();
+		if (activeLiveSessions === 0) resetSharedCoach();
 	}, PHONEME_IDLE_RELEASE_MS);
 }
 
@@ -71,6 +80,7 @@ function resetSharedCoach(): void {
 	}
 	sharedCoach = null;
 	loadedLangs.clear();
+	activeLiveSessions = 0;
 }
 
 const PHONEME_CORE_FILES = [
@@ -204,8 +214,12 @@ export async function getSharedPhonemeCoach(): Promise<PhonemeCoach> {
 	cancelIdleRelease();
 	if (!sharedCoach) {
 		const { createPhonemeCoach } = await import('phoneme-engine');
-		// Egy szál elég a rövid szavak pontozásához; a több szál csak a terhelést növeli.
-		sharedCoach = createPhonemeCoach({ assetBaseUrl: getPhonemeAssetBaseUrl(), preferredThreads: 1 });
+		// Egy szál elég a rövid szavak és mondatok pontozásához; a keepSingleLanguage nyelvváltáskor felszabadítja az előző nyelvet.
+		sharedCoach = createPhonemeCoach({
+			assetBaseUrl: getPhonemeAssetBaseUrl(),
+			preferredThreads: 1,
+			keepSingleLanguage: true
+		});
 	}
 	return sharedCoach;
 }
@@ -244,6 +258,8 @@ export async function ensurePhonemeLanguage(
 		.loadLanguage(lang, onProgress)
 		.then(() => {
 			if (sharedCoach === coach) {
+				// A keepSingleLanguage miatt egyszerre mindig csak az utoljára betöltött nyelv marad a memóriában.
+				loadedLangs.clear();
 				loadedLangs.add(lang);
 			}
 		})
@@ -283,5 +299,52 @@ export async function scoreWithPhonemeCoach(
 		});
 	} finally {
 		schedulePhonemeCoachRelease();
+	}
+}
+
+/** Valós idejű mondatkövető munkamenet indítása tétlenségvédelemmel.
+ *  A visszaadott session finish()/cancel() hívása engedi el a worker-védelmet. */
+export async function startLiveWithPhonemeCoach(
+	text: string,
+	lang: Lang,
+	opts?: LiveOptions
+): Promise<LiveSession> {
+	cancelIdleRelease();
+	activeLiveSessions += 1;
+	let released = false;
+	const release = () => {
+		if (released) return;
+		released = true;
+		activeLiveSessions = Math.max(0, activeLiveSessions - 1);
+		schedulePhonemeCoachRelease();
+	};
+	try {
+		const raw = await runAiExclusive(async () => {
+			const coach = await ensurePhonemeLanguage(lang);
+			cancelIdleRelease();
+			return coach.startLive(text, lang, opts);
+		});
+		return {
+			sessionId: raw.sessionId,
+			initialState: raw.initialState,
+			feed: (chunk16k) => raw.feed(chunk16k),
+			async finish(strictness?: number) {
+				try {
+					return await raw.finish(strictness);
+				} finally {
+					release();
+				}
+			},
+			async cancel() {
+				try {
+					await raw.cancel();
+				} finally {
+					release();
+				}
+			}
+		};
+	} catch (err) {
+		release();
+		throw err;
 	}
 }

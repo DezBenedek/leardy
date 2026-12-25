@@ -14,34 +14,44 @@
 		CoachingResult,
 		GraphemeSegment,
 		Lang,
+		LiveSession,
+		LiveState,
 		LoadProgress,
 		PhonemeCoach,
 		ScoreColor,
+		StressResult,
+		TargetSyllable,
 		WordCheckResult
 	} from 'phoneme-engine';
 	import { alignWordGraphemes } from 'phoneme-engine/core';
 	import { portal } from '$lib/components/SubjectPicker.svelte';
 	import Drawer from '$lib/components/Drawer.svelte';
 	import {
+		buildPrioritizedTips,
 		buildPronunciationSummary,
-		buildSegmentDetails,
-		combineWordChecks,
+		buildWordDetails,
 		formatIpaWithStress,
-		splitPhraseTokens
+		sanitizeTipText,
+		type WordDetail
 	} from '$lib/pronunciation/feedback-utils';
 	import {
 		createStableMicRecorder,
 		formatMicErrorHu,
 		type StableMicRecorder
 	} from '$lib/pronunciation/mic-recorder';
-	import { playOwnPcm16k, stopOwnAudioPlayback } from '$lib/pronunciation/own-audio-player';
+	import {
+		playOwnPcm16k,
+		stopOwnAudioPlayback,
+		type OwnAudioRange
+	} from '$lib/pronunciation/own-audio-player';
 	import {
 		ensurePhonemeLanguage,
 		isFatalCoachError,
 		isPhonemeLangLoaded,
 		resetPhonemeCoach,
 		schedulePhonemeCoachRelease,
-		scoreWithPhonemeCoach
+		scoreWithPhonemeCoach,
+		startLiveWithPhonemeCoach
 	} from '$lib/pronunciation/phoneme-coach';
 	import { speakWithPiper, stopPiperPlayback } from '$lib/pronunciation/piper-tts';
 	import { speechLangForPhonemeLang } from '$lib/pronunciation/piper-voices';
@@ -53,13 +63,17 @@
 		onClose: () => void;
 	}
 
-	const MAX_RECORD_MS = 8000;
+	const BASE_RECORD_MS = 8000;
+	const MAX_SENTENCE_RECORD_MS = 30000;
 	const BAR_WEIGHTS = [0.55, 0.85, 1.0, 0.8, 0.5];
 
 	let { open, word, lang = 'en', onClose }: Props = $props();
 
 	let coach: PhonemeCoach | null = null;
 	let mic: StableMicRecorder | null = null;
+	let activeLive: LiveSession | null = null;
+	let liveFeedChain: Promise<void> = Promise.resolve();
+	let liveSeq = 0;
 
 	let loading = $state(false);
 	let coachReady = $state(false);
@@ -69,6 +83,7 @@
 	let scoring = $state(false);
 	let result = $state.raw<CoachingResult | null>(null);
 	let lastAudio = $state.raw<Float32Array | null>(null);
+	let liveState = $state.raw<LiveState | null>(null);
 	let selectedSegIndex = $state<number | null>(null);
 	let lowVolume = $state(false);
 	let clipping = $state(false);
@@ -78,6 +93,7 @@
 	let ttsBusy = $state(false);
 	let ttsPct = $state<number | null>(null);
 	let playingMine = $state(false);
+	let playingWordIdx = $state<number | null>(null);
 	let micLevel = $state(0);
 	let recordElapsedMs = $state(0);
 
@@ -96,77 +112,96 @@
 	let ready = $derived(!loading && coachReady && !initFailed);
 	let canClose = $derived(!scoring);
 
-	// Több szavas kifejezésnél (pl. „boarding pass”) minden szónak saját célja és hangsúlya van.
+	// A phoneme-engine most már natívan kezeli a teljes mondatokat (számokkal, kötőjelekkel, elíziókkal).
 	let targetWords = $derived(wordCheck?.target.words ?? []);
-	let targetSyllables = $derived(targetWords.flatMap((w) => w.syllables));
-	// Az első szó főhangsúlyos szótagja (az eredmény hangsúlyadata is az első szóra vonatkozik).
-	let stressedSyllableIndex = $derived(targetWords[0]?.syllables.findIndex((s) => s.stress === 1) ?? -1);
+	let isMultiWord = $derived(
+		result ? (result.words?.length ?? 0) > 1 : targetWords.length > 1
+	);
+	let effectiveWordCount = $derived(
+		Math.max(targetWords.length, result?.words?.length ?? 0, word.trim().split(/\s+/).filter(Boolean).length)
+	);
+	let maxRecordMs = $derived(
+		effectiveWordCount <= 1
+			? BASE_RECORD_MS
+			: Math.min(MAX_SENTENCE_RECORD_MS, Math.max(BASE_RECORD_MS, effectiveWordCount * 1600 + 3000))
+	);
+	let wordFontClass = $derived(
+		effectiveWordCount >= 4
+			? 'text-[22px] leading-snug sm:text-[26px]'
+			: effectiveWordCount >= 2
+				? 'text-[26px] leading-snug sm:text-[30px]'
+				: 'text-[32px] leading-tight sm:text-[36px]'
+	);
 	let ipaWithStress = $derived.by(() => {
+		if (targetWords.length === 0) return wordCheck?.ipaPreview ?? null;
 		if (targetWords.length > 1) {
 			const parts = targetWords.map((w) => formatIpaWithStress(w.syllables, null)).filter(Boolean);
 			return parts.length > 0 ? parts.join(' ') : (wordCheck?.ipaPreview ?? null);
 		}
-		return formatIpaWithStress(targetSyllables, wordCheck?.ipaPreview ?? null);
+		return formatIpaWithStress(targetWords[0].syllables, wordCheck?.ipaPreview ?? null);
 	});
 
-	// A szó betűrészeire bontás felvétel előtt is, hogy a hangsúlycsík a jó szótag betűi alá kerüljön.
-	let previewSegments = $derived.by<GraphemeSegment[]>(() => {
-		if (!wordCheck || targetSyllables.length === 0) return [];
-		const phonesOf = (syllables: typeof targetSyllables) =>
-			syllables.flatMap((s) => s.phones.map((p) => ({ ipa: p.ipa, prob: 1, status: 'ok' as const })));
-		if (targetWords.length <= 1) {
-			const phones = phonesOf(targetSyllables);
-			if (phones.length === 0) return [];
-			return alignWordGraphemes(word.trim(), phones, lang);
-		}
-		// Kifejezésnél szavanként igazítunk, a szavak között szóköz szegmenssel.
-		const out: GraphemeSegment[] = [];
+	interface PreviewWord {
+		text: string;
+		syllables: TargetSyllable[];
+		segments: GraphemeSegment[];
+		phoneOffset: number;
+		stressedIndex: number;
+	}
+
+	// Szavankénti előnézet felvétel előtt, saját szótag-hangsúlycsíkkal minden több szótagú szónál.
+	let previewWords = $derived.by<PreviewWord[]>(() => {
+		if (!wordCheck || targetWords.length === 0) return [];
 		let phoneOffset = 0;
-		targetWords.forEach((tw, wi) => {
-			const phones = phonesOf(tw.syllables);
-			for (const seg of alignWordGraphemes(tw.text, phones, lang)) {
-				out.push({ ...seg, phoneIndices: seg.phoneIndices.map((pi) => pi + phoneOffset) });
-			}
+		return targetWords.map((tw) => {
+			const phones = tw.syllables.flatMap((s) =>
+				s.phones.map((p) => ({ ipa: p.ipa, prob: 1, status: 'ok' as const }))
+			);
+			const rawSegs = phones.length > 0 ? alignWordGraphemes(tw.text, phones, lang) : [];
+			const offset = phoneOffset;
 			phoneOffset += phones.length;
-			if (wi < targetWords.length - 1) {
-				// Nem törhető szóköz kell, különben a flex-sorok között összeesik a szavak közti rés.
-				out.push({ text: '\u00A0', phoneIndices: [], ipas: [], prob: 1, color: 'green', status: 'ok', tipHu: null });
-			}
+			return {
+				text: tw.text,
+				syllables: tw.syllables,
+				segments: rawSegs,
+				phoneOffset: offset,
+				stressedIndex: tw.syllables.findIndex((s) => s.stress === 1)
+			};
 		});
-		return out;
 	});
 
-	/** Melyik (cél) szótaghoz tartozik a fonéma a sorszáma alapján. */
-	function syllableIndexForPhone(phoneIndex: number): number {
-		if (phoneIndex < 0) return -1;
+	/** Melyik szón belüli szótaghoz tartozik a szón belüli fonémaindex. */
+	function syllableIndexInWord(syllables: TargetSyllable[], localPhoneIndex: number): number {
+		if (localPhoneIndex < 0 || syllables.length === 0) return -1;
 		let acc = 0;
-		for (let i = 0; i < targetSyllables.length; i++) {
-			acc += targetSyllables[i].phones.length;
-			if (phoneIndex < acc) return i;
+		for (let i = 0; i < syllables.length; i++) {
+			acc += syllables[i].phones.length;
+			if (localPhoneIndex < acc) return i;
 		}
-		return targetSyllables.length - 1;
+		return syllables.length - 1;
 	}
 
 	/**
-	 * A szó alatti hangsúlycsík egy szótaghoz: felvétel előtt sárga a várt hangsúly
-	 * helyén, jó hangsúlynál zöld, elcsúszásnál ott piros, ahol a rendszer érzékelte,
-	 * és sárga, ahová a hangsúlynak kellene kerülnie.
+	 * Szavankénti hangsúlycsík: felvétel előtt sárga a várt hangsúly helyén,
+	 * jó hangsúlynál zöld, elcsúszásnál piros az érzékelt és sárga a várt helyen.
 	 */
-	function stressLineFor(sylIdx: number): { cls: string; title: string } | null {
-		if (sylIdx < 0) return null;
-		const count = result ? result.stress.syllables.length : targetSyllables.length;
-		if (count < 2) return null;
-		const expected = result ? (result.stress.expectedStressedIndex ?? stressedSyllableIndex) : stressedSyllableIndex;
-		if (!result) {
-			// Felvétel előtt minden szó saját hangsúlyos szótagja kap sárga csíkot.
-			return targetSyllables[sylIdx]?.stress === 1 ? { cls: 'bg-amber-400', title: 'Ide esik a hangsúly' } : null;
+	function stressLineForWord(
+		sylIdx: number,
+		syllablesCount: number,
+		expectedIdx: number,
+		wordStress: StressResult | null,
+		omitted = false
+	): { cls: string; title: string } | null {
+		if (omitted || sylIdx < 0 || syllablesCount < 2 || expectedIdx < 0) return null;
+		if (!wordStress) {
+			return sylIdx === expectedIdx ? { cls: 'bg-amber-400', title: 'Ide esik a hangsúly' } : null;
 		}
-		const heard = result.stress.heardStressedIndex ?? null;
-		if (!result.stress.issue) {
-			return sylIdx === expected ? { cls: 'bg-emerald-500', title: 'A hangsúly helye jó' } : null;
+		const exp = wordStress.expectedStressedIndex ?? expectedIdx;
+		const heard = wordStress.heardStressedIndex ?? null;
+		if (!wordStress.issue) {
+			return sylIdx === exp ? { cls: 'bg-emerald-500', title: 'A hangsúly helye jó' } : null;
 		}
-		// Elcsúszásnál a várt hely mindig sárga; piros csak ott van, ahol a rendszer a hangsúlyt érzékelte.
-		if (sylIdx === expected) {
+		if (sylIdx === exp) {
 			return { cls: 'bg-amber-400', title: 'Ide esik a hangsúly' };
 		}
 		if (heard !== null && sylIdx === heard) {
@@ -176,12 +211,57 @@
 	}
 
 	let summary = $derived(result ? buildPronunciationSummary(result) : null);
-	let segmentDetails = $derived(result ? buildSegmentDetails(result) : []);
+	let wordDetails = $derived<WordDetail[]>(result ? buildWordDetails(result) : []);
+	let segmentDetails = $derived(wordDetails.flatMap((w) => w.segments));
 	let selectedSeg = $derived(
 		selectedSegIndex !== null ? (segmentDetails[selectedSegIndex] ?? null) : null
 	);
+	let selectedWord = $derived(
+		selectedSeg ? (wordDetails[selectedSeg.wordIndex] ?? null) : null
+	);
+	let prioritizedTips = $derived(
+		result ? buildPrioritizedTips(result, segmentDetails, 3) : []
+	);
+	// A szavak globális phone-offsetjei, hogy a result.words[i].segments globális phoneIndices-eit visszaalakítsuk lokálisra.
+	let wordPhoneOffsets = $derived.by(() => {
+		const offsets: number[] = [];
+		let acc = 0;
+		for (const tw of targetWords) {
+			offsets.push(acc);
+			acc += tw.syllables.reduce((n, s) => n + s.phones.length, 0);
+		}
+		return offsets;
+	});
+	// A leginformatívabb hangsúly-összegzés kiemelése.
+	let stressBadge = $derived.by(() => {
+		if (!result) return null;
+		if (result.stress.prob === null && !result.stress.issue) return null;
+		const issueWord = result.words?.find((w) => w.stress?.issue);
+		if (issueWord) {
+			return {
+				issue: true,
+				probPct: issueWord.stress.prob !== null ? Math.round(issueWord.stress.prob * 100) : null,
+				pattern: issueWord.stress.pattern ?? null,
+				wordText: isMultiWord ? issueWord.text : null
+			};
+		}
+		return {
+			issue: result.stress.issue,
+			probPct: result.stress.prob !== null ? Math.round(result.stress.prob * 100) : null,
+			pattern: result.stress.pattern ?? null,
+			wordText: null
+		};
+	});
+	let liveStumble = $derived(Boolean(recording && liveState && liveState.matchQuality < 0.45));
 
 	let elapsedLabel = $derived(`${(recordElapsedMs / 1000).toFixed(1).replace('.', ',')} mp`);
+
+	function liveWordClass(status: string): string {
+		if (status === 'correct') return 'text-emerald-600 dark:text-emerald-400';
+		if (status === 'active') return 'rounded-lg bg-brand-500/15 px-1 text-brand-700 ring-1 ring-brand-500/35 dark:text-brand-300';
+		if (status === 'spoken') return 'text-ink-900 dark:text-white';
+		return 'text-stone-400 dark:text-stone-500';
+	}
 
 	function textColorClass(color: ScoreColor): string {
 		if (color === 'green') return 'text-emerald-600 dark:text-emerald-400';
@@ -230,11 +310,23 @@
 		ttsBusy = false;
 		ttsPct = null;
 		playingMine = false;
+		playingWordIdx = null;
+	}
+
+	function cancelLiveSession() {
+		liveSeq += 1;
+		const sess = activeLive;
+		activeLive = null;
+		liveState = null;
+		if (sess) {
+			void liveFeedChain.finally(() => sess.cancel().catch(() => {}));
+		}
 	}
 
 	function cancelRecording() {
 		stopRecordTimers();
 		mic?.cancel();
+		cancelLiveSession();
 		recording = false;
 	}
 
@@ -307,19 +399,9 @@
 			if (seq !== runSeq) return;
 			coach = loadedCoach;
 			if (!mic) mic = createStableMicRecorder();
-			// Több szavas kifejezésnél szavanként ellenőrizünk, különben a motor az egészet
-			// egyetlen (szótárban nem szereplő) szónak veszi és hibás célt készít belőle.
+			// A frissített phoneme-engine natívan kezeli a teljes mondatokat, számokat, kötőjeleket és elíziókat.
 			const phrase = targetWord.trim();
-			const phraseTokens = splitPhraseTokens(phrase);
-			let checked: WordCheckResult;
-			if (phraseTokens.length <= 1) {
-				checked = await loadedCoach.checkWord(phrase, targetLang);
-			} else {
-				const checks = await Promise.all(
-					phraseTokens.map((t) => loadedCoach.checkWord(t.token, targetLang))
-				);
-				checked = combineWordChecks(phrase, checks);
-			}
+			const checked = await loadedCoach.checkWord(phrase, targetLang);
 			if (seq !== runSeq) return;
 			wordCheck = checked;
 			coachReady = true;
@@ -370,6 +452,11 @@
 		const currentWord = word.trim();
 		const currentLang = lang;
 		const target = wordCheck?.target;
+		const liveToStop = activeLive;
+		const pendingFeed = liveFeedChain;
+		activeLive = null;
+		liveState = null;
+		liveSeq += 1;
 
 		recording = false;
 		stopRecordTimers();
@@ -379,13 +466,20 @@
 
 		try {
 			const rec = await mic.stop();
+			// Várjuk meg a folyamatban lévő élő követés végét, majd zárjuk le a munkamenetet.
+			await pendingFeed.catch(() => {});
+			if (liveToStop) {
+				await liveToStop.cancel().catch(() => {});
+			}
 			if (myScoreSeq !== scoreSeq || rec.cancelled) return;
 
 			if (rec.noSpeech) {
 				noticeMsg =
 					rec.rawPeak < 0.015
 						? 'Nem hallottam beszédet. Ellenőrizd a mikrofont, és beszélj kicsit hangosabban!'
-						: 'Túl rövid volt a felvétel. Mondd ki nyugodtan a teljes szót, majd állítsd le!';
+						: effectiveWordCount > 1
+							? 'Túl rövid volt a felvétel. Mondd ki nyugodtan a teljes mondatot, majd állítsd le!'
+							: 'Túl rövid volt a felvétel. Mondd ki nyugodtan a teljes szót, majd állítsd le!';
 				return;
 			}
 
@@ -426,9 +520,37 @@
 		if (!recording) {
 			// A hangszóróból jövő példa vagy visszajátszás ne kerülhessen be a felvételbe.
 			const seqAtStart = runSeq;
+			const useLive = targetWords.length >= 2;
+			const myLiveSeq = ++liveSeq;
+			const currentPhrase = word.trim();
+			const currentLang = lang;
+			const currentTarget = wordCheck?.target;
+			const limitMs = maxRecordMs;
 			stopAllAudio();
+			liveFeedChain = Promise.resolve();
+			liveState = null;
+
 			try {
-				await mic.start((sample) => scheduleLevel(sample.level));
+				await mic.start({
+					onLevel: (sample) => scheduleLevel(sample.level),
+					onChunk: useLive
+						? (chunk16k) => {
+								if (myLiveSeq !== liveSeq || !activeLive) return;
+								const sess = activeLive;
+								liveFeedChain = liveFeedChain.then(async () => {
+									if (myLiveSeq !== liveSeq || activeLive !== sess) return;
+									try {
+										const nextState = await sess.feed(chunk16k);
+										if (myLiveSeq === liveSeq && activeLive === sess) {
+											liveState = nextState;
+										}
+									} catch {
+										// Átmeneti élő követési hiba nem szakítja meg a felvételt.
+									}
+								});
+							}
+						: undefined
+				});
 				if (seqAtStart !== runSeq || !open) {
 					mic.cancel();
 					return;
@@ -439,13 +561,33 @@
 				recordTimer = setInterval(() => {
 					const elapsed = performance.now() - recordStartedAt;
 					recordElapsedMs = elapsed;
-					if (elapsed >= MAX_RECORD_MS) {
+					if (elapsed >= limitMs) {
 						void finishAndScore();
 					}
 				}, 100);
+
+				if (useLive) {
+					void startLiveWithPhonemeCoach(currentPhrase, currentLang, {
+						target: currentTarget,
+						intervalMs: 220,
+						budget: 0.3
+					})
+						.then((sess) => {
+							if (myLiveSeq !== liveSeq || !recording || !open) {
+								void sess.cancel().catch(() => {});
+								return;
+							}
+							activeLive = sess;
+							liveState = sess.initialState;
+						})
+						.catch(() => {
+							// Ha az élő követés nem indul el, a normál pontozás ugyanúgy lefut a végén.
+						});
+				}
 			} catch (e) {
 				if (seqAtStart !== runSeq || !open) return;
 				stopRecordTimers();
+				cancelLiveSession();
 				recording = false;
 				errorMsg = formatMicErrorHu(e);
 			}
@@ -488,12 +630,13 @@
 		}
 	}
 
-	async function playMine() {
+	async function playMine(range?: OwnAudioRange, wordIdx: number | null = null) {
 		if (!browser || !lastAudio) return;
-		if (playingMine) {
+		if (playingMine && playingWordIdx === wordIdx) {
 			mineSeq += 1;
 			stopOwnAudioPlayback();
 			playingMine = false;
+			playingWordIdx = null;
 			return;
 		}
 		cancelRecording();
@@ -505,14 +648,16 @@
 
 		const myMineSeq = ++mineSeq;
 		playingMine = true;
+		playingWordIdx = wordIdx;
 		try {
-			await playOwnPcm16k(lastAudio, 1.0);
+			await playOwnPcm16k(lastAudio, 1.0, range);
 		} catch (e) {
 			if (myMineSeq !== mineSeq) return;
 			errorMsg = e instanceof Error ? e.message : 'Nem sikerült visszajátszani a felvételt.';
 		} finally {
 			if (myMineSeq === mineSeq) {
 				playingMine = false;
+				playingWordIdx = null;
 			}
 		}
 	}
@@ -549,44 +694,87 @@
 		<div class="relative flex flex-col">
 			<div class="flex flex-col overflow-y-auto text-center" aria-live="polite">
 				<div class="m-auto w-full pb-36">
-					{#if result && segmentDetails.length > 0}
-						<p class="font-display flex flex-wrap items-baseline justify-center text-[32px] leading-tight font-extrabold tracking-tight sm:text-[36px]">
-							{#each segmentDetails as seg (`${seg.index}-${seg.text}`)}
-								{@const line = stressLineFor(syllableIndexForPhone(seg.phoneIndices[0] ?? -1))}
-								<span class={['relative inline-block pb-1.5', seg.text.trim() === '' ? 'min-w-2.5' : '']} title={line?.title}>
-									<button
-										type="button"
-										onclick={() => toggleSegment(seg.index)}
-										aria-pressed={selectedSegIndex === seg.index}
-										aria-label="{seg.text}: {seg.statusLabel}, {seg.probPct}%"
-										class={[
-											'rounded-md px-0.5 transition focus-visible:ring-2 focus-visible:ring-brand-500/50 focus-visible:outline-none',
-											segmentBtnClass(seg.color, selectedSegIndex === seg.index)
-										]}
-									>{seg.text}</button>
-									{#if line}
-										<span aria-hidden="true" class={['absolute right-0.5 bottom-0.5 left-0.5 h-[3px] rounded-full', line.cls]}></span>
-									{/if}
-								</span>
+					{#if recording && liveState && liveState.words.length > 1}
+						<p class={['font-display flex flex-wrap items-baseline justify-center gap-x-2 gap-y-1 font-extrabold tracking-tight', wordFontClass]}>
+							{#each liveState.words as lw, wi (`live-${wi}-${lw.text}`)}
+								<span
+									class={[
+										'inline-block transition-colors duration-150',
+										liveWordClass(lw.status)
+									]}
+								>{lw.text}</span>
 							{/each}
 						</p>
+						<p class={[
+							'mt-1.5 text-[11px] font-semibold',
+							liveStumble ? 'text-amber-600 dark:text-amber-400' : 'text-stone-400 dark:text-stone-500'
+						]}>
+							{liveStumble
+								? 'Elakadtál? Semmi gond, mondd tovább nyugodtan!'
+								: 'Élő követés aktív: olvasd fel a mondatot'}
+						</p>
+					{:else if result && wordDetails.length > 0}
+						<div class={['font-display flex flex-wrap items-baseline justify-center gap-x-2.5 gap-y-1.5 font-extrabold tracking-tight', wordFontClass]}>
+							{#each wordDetails as wd (`word-${wd.index}-${wd.text}`)}
+								{@const twSyls = targetWords[wd.index]?.syllables ?? []}
+								{@const phoneBase = wordPhoneOffsets[wd.index] ?? 0}
+								{@const expectedIdx = twSyls.findIndex((s) => s.stress === 1)}
+								<span
+									class={[
+										'inline-flex flex-wrap items-baseline',
+										wd.omitted ? 'rounded-lg bg-red-500/10 px-1 line-through decoration-red-500/70 decoration-2' : ''
+									]}
+									title={wd.omitted ? 'Ez a szó kimaradt a mondatból' : `${wd.text}: ${wd.scorePct}%`}
+								>
+									{#each wd.segments as seg (`${seg.index}-${seg.text}`)}
+										{@const localPhone = seg.phoneIndices.length > 0 ? seg.phoneIndices[0] - phoneBase : -1}
+										{@const sylIdx = syllableIndexInWord(twSyls, localPhone)}
+										{@const line = stressLineForWord(sylIdx, twSyls.length, expectedIdx, wd.stress, wd.omitted)}
+										<span class="relative inline-block pb-1.5" title={line?.title}>
+											<button
+												type="button"
+												onclick={() => toggleSegment(seg.index)}
+												aria-pressed={selectedSegIndex === seg.index}
+												aria-label="{wd.text} - {seg.text}: {seg.statusLabel}, {seg.probPct}%"
+												class={[
+													'rounded-md px-0.5 transition focus-visible:ring-2 focus-visible:ring-brand-500/50 focus-visible:outline-none',
+													segmentBtnClass(seg.color, selectedSegIndex === seg.index)
+												]}
+											>{seg.text}</button>
+											{#if line}
+												<span aria-hidden="true" class={['absolute right-0.5 bottom-0.5 left-0.5 h-[3px] rounded-full', line.cls]}></span>
+											{/if}
+										</span>
+									{/each}
+								</span>
+							{/each}
+						</div>
 						<p class="mt-1 text-[11px] font-medium text-stone-400 dark:text-stone-500">
 							Koppints egy részre a részletekért
 						</p>
-					{:else if previewSegments.length > 0}
-						<p class="font-display flex flex-wrap items-baseline justify-center text-[32px] leading-tight font-extrabold tracking-tight text-ink-900 sm:text-[36px] dark:text-white">
-							{#each previewSegments as seg, i (`${i}-${seg.text}`)}
-								{@const line = stressLineFor(syllableIndexForPhone(seg.phoneIndices[0] ?? -1))}
-								<span class={['relative inline-block pb-1.5', seg.text.trim() === '' ? 'min-w-2.5' : '']} title={line?.title}>
-									<span>{seg.text}</span>
-									{#if line}
-										<span aria-hidden="true" class={['absolute right-0 bottom-0.5 left-0 h-[3px] rounded-full', line.cls]}></span>
+					{:else if previewWords.length > 0}
+						<div class={['font-display flex flex-wrap items-baseline justify-center gap-x-2.5 gap-y-1.5 font-extrabold tracking-tight text-ink-900 dark:text-white', wordFontClass]}>
+							{#each previewWords as pw, wi (`prev-${wi}-${pw.text}`)}
+								<span class="inline-flex flex-wrap items-baseline">
+									{#if pw.segments.length > 0}
+										{#each pw.segments as seg, si (`${wi}-${si}-${seg.text}`)}
+											{@const sylIdx = syllableIndexInWord(pw.syllables, seg.phoneIndices[0] ?? -1)}
+											{@const line = stressLineForWord(sylIdx, pw.syllables.length, pw.stressedIndex, null)}
+											<span class="relative inline-block pb-1.5" title={line?.title}>
+												<span>{seg.text}</span>
+												{#if line}
+													<span aria-hidden="true" class={['absolute right-0 bottom-0.5 left-0 h-[3px] rounded-full', line.cls]}></span>
+												{/if}
+											</span>
+										{/each}
+									{:else}
+										<span class="pb-1.5">{pw.text}</span>
 									{/if}
 								</span>
 							{/each}
-						</p>
+						</div>
 					{:else}
-						<p class="font-display text-[32px] leading-tight font-extrabold tracking-tight text-balance text-ink-900 sm:text-[36px] dark:text-white">
+						<p class={['font-display font-extrabold tracking-tight text-balance text-ink-900 dark:text-white', wordFontClass]}>
 							{word}
 						</p>
 					{/if}
@@ -632,7 +820,7 @@
 										: 'bg-stone-100 text-stone-600 hover:bg-stone-200 hover:text-ink-900 dark:bg-white/10 dark:text-stone-200 dark:hover:bg-white/15 dark:hover:text-white'
 								]}
 							>
-								{#if playingMine}
+								{#if playingMine && playingWordIdx === null}
 									<Square size={12} fill="currentColor" aria-hidden="true" />
 									<span>Leállítás</span>
 								{:else}
@@ -660,6 +848,34 @@
 							{#if selectedSeg.tip}
 								<p class="mt-1.5 text-[12px] leading-snug font-medium text-ink-600 dark:text-stone-300">
 									{selectedSeg.tip}
+								</p>
+							{/if}
+							{#if selectedWord && isMultiWord}
+								<div class="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-stone-200/70 pt-2 text-[11px] dark:border-white/10">
+									<span class="font-semibold text-stone-500 dark:text-stone-400">
+										Szó: <strong class="text-ink-900 dark:text-white">{selectedWord.text}</strong>
+										· {selectedWord.scorePct}%
+										{#if selectedWord.stress.issue && selectedWord.stress.pattern}
+											· <span class="text-red-600 dark:text-red-400">Hangsúly: {selectedWord.stress.pattern}</span>
+										{/if}
+									</span>
+									{#if lastAudio && !selectedWord.omitted && selectedWord.end > selectedWord.start}
+										<button
+											type="button"
+											onclick={() => void playMine({ startS: selectedWord.start, endS: selectedWord.end }, selectedWord.index)}
+											class="inline-flex h-7 items-center gap-1 rounded-full bg-white px-2.5 font-bold text-ink-900 ring-1 ring-stone-200 transition hover:bg-stone-100 active:scale-95 dark:bg-white/10 dark:text-white dark:ring-white/15 dark:hover:bg-white/15"
+										>
+											{#if playingMine && playingWordIdx === selectedWord.index}
+												<Square size={10} fill="currentColor" aria-hidden="true" /> Leállítás
+											{:else}
+												<Play size={11} aria-hidden="true" /> Szó visszahallgatása
+											{/if}
+										</button>
+									{/if}
+								</div>
+							{:else if selectedWord && selectedWord.stress.issue && selectedWord.stress.tipHu}
+								<p class="mt-1.5 border-t border-stone-200/70 pt-1.5 text-[11px] leading-snug font-semibold text-amber-700 dark:border-white/10 dark:text-amber-300">
+									{sanitizeTipText(selectedWord.stress.tipHu)}
 								</p>
 							{/if}
 						</div>
@@ -692,19 +908,36 @@
 								<span>{summary.scorePct}%</span>
 								<span class="font-bold opacity-85">· {summary.verdict}</span>
 							</span>
-							{#if result.stress.prob !== null}
+							{#if summary.omittedWordCount > 0}
+								<span class="inline-flex items-center rounded-full bg-red-500/15 px-3 py-1 text-[12px] font-bold text-red-700 tabular-nums dark:text-red-300">
+									Kimaradt: {summary.omittedWordCount} szó
+								</span>
+							{/if}
+							{#if stressBadge}
 								<span
 									class={[
 										'inline-flex items-center rounded-full px-3 py-1 text-[12px] font-bold tabular-nums',
-										result.stress.issue
+										stressBadge.issue
 											? 'bg-red-500/15 text-red-700 dark:text-red-300'
 											: 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
 									]}
 								>
-									Hangsúly: {Math.round(result.stress.prob * 100)}%{result.stress.issue ? ' (elcsúszott)' : ' ✓'}
+									{#if stressBadge.issue}
+										Hangsúly: elcsúszott{#if stressBadge.pattern}{' · '}{stressBadge.pattern}{/if}
+									{:else if stressBadge.probPct !== null}
+										Hangsúly: {stressBadge.probPct}% ✓
+									{/if}
 								</span>
 							{/if}
 						</div>
+
+						{#if !selectedSeg && prioritizedTips.length > 0 && (isMultiWord || result.stress.issue || result.geminate.some((g) => g.status !== 'ok'))}
+							<ul class="mt-3 space-y-1.5 rounded-xl border border-stone-200/80 bg-stone-50 px-3 py-2.5 text-left text-[12px] leading-snug font-medium text-ink-600 dark:border-white/10 dark:bg-white/5 dark:text-stone-300">
+								{#each prioritizedTips as tip (tip)}
+									<li>{tip}</li>
+								{/each}
+							</ul>
+						{/if}
 
 						{#if lowVolume}
 							<p class="mt-2.5 flex items-start gap-1.5 rounded-xl bg-amber-50 px-3 py-2 text-left text-[12px] leading-snug font-semibold text-amber-800 dark:bg-amber-500/15 dark:text-amber-300">
