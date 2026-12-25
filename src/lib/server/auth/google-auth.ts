@@ -7,7 +7,8 @@ export const ALLOWED_DOMAIN = 'szentangela.hu';
 export const ALLOWED_DOMAINS: readonly string[] = [
 	'szentangela.hu',
 	'frankaegom.hu',
-	'ferencesgimnazium.hu'
+	'ferencesgimnazium.hu',
+	'egyetemi.com'
 ];
 
 /** Domainből iskola azonosító. A Szent Angéla a régi, domain alakú azonosítót
@@ -15,7 +16,8 @@ export const ALLOWED_DOMAINS: readonly string[] = [
 const SCHOOL_ID_BY_DOMAIN: Record<string, string> = {
 	'szentangela.hu': 'szentangela.hu',
 	'frankaegom.hu': 'frankaegom',
-	'ferencesgimnazium.hu': 'ferencesgimnazium'
+	'ferencesgimnazium.hu': 'ferencesgimnazium',
+	'egyetemi.com': 'egyetemi'
 };
 
 /** E-mail domain kinyerése (kisbetűsítve). */
@@ -62,11 +64,11 @@ export function isAllowedEmail(email: string): boolean {
 }
 
 /* Szerepkör az e-mail cím alapján:
-   Franka és Ferences: név alapú címek (vezetek.utonev), ezért ott mindenki
+   Franka, Ferences és Egyetemi: név alapú címek (vezetek.utonev), ezért ott mindenki
    diák alapból, a tanárokat később kézzel kell kiemelni.
    Szent Angéla: csak számokból álló helyi rész (pl. 72000000000) diák,
    minden más (pl. hangositas, kt) tanár. */
-const ALL_STUDENT_DOMAINS: readonly string[] = ['frankaegom.hu', 'ferencesgimnazium.hu'];
+const ALL_STUDENT_DOMAINS: readonly string[] = ['frankaegom.hu', 'ferencesgimnazium.hu', 'egyetemi.com'];
 
 export function isStudentEmail(email: string): boolean {
 	const clean = email.trim().toLowerCase();

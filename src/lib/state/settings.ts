@@ -43,7 +43,7 @@ export interface AppSettings {
 	quickQuizCount: number;
 	/** Betűtípus: rendszer (telefon alapja), modern, könyvszerű vagy Excalifont. */
 	fontFamily: FontFamilyChoice;
-	/** Márkaszín alapja hex formában, például #966f03. */
+	/** Márkaszín alapja hex formában, például #4255ff. */
 	brandColor: string;
 	/** Mozgás csökkentése: kikapcsolja az animációkat. */
 	reduceMotion: boolean;
@@ -79,7 +79,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
 	autoAudio: false,
 	quickQuizCount: 10,
 	fontFamily: 'system',
-	brandColor: '#966f03',
+	brandColor: '#4255ff',
 	reduceMotion: false,
 	compactList: false,
 	openAllLessonSections: false,

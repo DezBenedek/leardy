@@ -27,7 +27,7 @@ function toHex(r: number, g: number, b: number): string {
 export function brandPalette(baseHex: string): { 50: string; 100: string; 500: string; 600: string; 700: string } {
 	const rgb = hexToRgb(baseHex);
 	if (!rgb) {
-		return { 50: '#f2eee1', 100: '#eae2cd', 500: '#966f03', 600: '#846203', 700: '#664b02' };
+		return { 50: '#e8ebff', 100: '#d9ddff', 500: '#4255ff', 600: '#3a4be0', 700: '#2c38a8' };
 	}
 	const [r, g, b] = rgb;
 	const mixWhite = (t: number) => toHex(r * t + 255 * (1 - t), g * t + 255 * (1 - t), b * t + 255 * (1 - t));

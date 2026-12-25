@@ -19,7 +19,7 @@
 		{ value: 1.3, label: 'Óriás', preview: 23 }
 	];
 
-	let hexDraft = $state('#966f03');
+	let hexDraft = $state('#4255ff');
 	let hexError = $state('');
 
 	$effect(() => {
@@ -40,9 +40,9 @@
 			hexError = '';
 			settings.brandColor = normalizeBrandColor(hex);
 		} else if (value.trim() === '') {
-			hexError = 'Adj meg egy hex kódot, például #966f03.';
+			hexError = 'Adj meg egy hex kódot, például #4255ff.';
 		} else {
-			hexError = 'Érvénytelen hex kód. Példa: #966f03.';
+			hexError = 'Érvénytelen hex kód. Példa: #4255ff.';
 		}
 	}
 
@@ -128,7 +128,7 @@
 				type="text"
 				value={hexDraft}
 				oninput={(e) => onHexInput((e.target as HTMLInputElement).value)}
-				placeholder="#966f03"
+				placeholder="#4255ff"
 				maxlength={7}
 				spellcheck={false}
 				autocomplete="off"

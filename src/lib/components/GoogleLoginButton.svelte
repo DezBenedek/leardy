@@ -71,5 +71,15 @@
 				Ferences Gimnázium, Szentendre
 			</a>
 		</li>
+		<li>
+			<a
+				href="https://egyetemi.com"
+				target="_blank"
+				rel="noopener noreferrer"
+				class="text-[13px] font-semibold text-brand-600 underline decoration-brand-300 underline-offset-2 dark:text-brand-400"
+			>
+				Egyetemi Katolikus Gimnázium
+			</a>
+		</li>
 	</ul>
 </div>
