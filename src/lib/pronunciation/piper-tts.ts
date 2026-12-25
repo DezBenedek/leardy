@@ -3,6 +3,7 @@ import type { Progress, VoiceId } from '@mintplex-labs/piper-tts-web';
 import { loadSettings } from '$lib/state/settings';
 import { toast } from '$lib/state/toast.svelte';
 import { runAiExclusive } from './ai-gate';
+import { padWavWithSilence } from './wav-pad';
 import {
 	PIPER_LANGUAGE_GROUPS,
 	getVoiceSpec,
@@ -287,8 +288,15 @@ export async function speakWithPiper(
 			const session = await getSession(voiceId, opts.onProgress ?? showDownloadProgress);
 			dismissDownloadToast();
 			if (requestSeq !== getPlayer().seq) return 'piper';
-			const wav = await session.predict(clean);
-			const url = cacheClipUrl(cacheKey, wav);
+			// Rövid szónál a Piper csonkán kezdi és fejezi be a hangot: mondatvégi írásjel
+			// ad a modellnek rendes lezárást, a kész hangot pedig csenddel párnázzuk mindkét végén.
+			const isShortText = clean.length <= 60;
+			const synthText = isShortText && !/[.!?…]$/.test(clean) ? `${clean}.` : clean;
+			const wav = await session.predict(synthText);
+			const finalWav = isShortText
+				? new Blob([padWavWithSilence(await wav.arrayBuffer())], { type: 'audio/x-wav' })
+				: wav;
+			const url = cacheClipUrl(cacheKey, finalWav);
 			if (requestSeq !== getPlayer().seq) return 'piper';
 			await playAudioUrl(url, requestSeq);
 			return 'piper';
