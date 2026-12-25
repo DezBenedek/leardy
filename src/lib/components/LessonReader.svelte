@@ -232,7 +232,7 @@
 				// a léptetős összegzés csak végigjátszás után létezik, az ugrás oda nem megbízható.
 				viewMode = 'full';
 			} else if (step.id === 'lesson-view-toggle') {
-				// A nézetváltó gomb a fejlécben mindkét nézetben látszik, így marad az aktuális nézet.
+				// A nézetváltó gomb a fejlécben mindkét nézetben látszik: a lépéshez a gombot kell megnyomni, a nézetet nem állítjuk előre.
 			} else if (step.id === 'section-quiz') {
 				viewMode = 'guided';
 				const qIdx = steps.findIndex((s) => s.kind === 'quiz');
@@ -316,6 +316,7 @@
 			size={44}
 			onclick={() => {
 				viewMode = viewMode === 'guided' ? 'full' : 'guided';
+				tutorial?.signal('lesson-view-toggle');
 				if (browser) window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
 			}}
 		>

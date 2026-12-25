@@ -6,7 +6,7 @@ Az útmutató a valódi oldalakon emeli ki a kezelőfelületeket. Az első bejel
 
 - A lépéseket, szövegeket és útvonalakat a `src/lib/tutorial/definition.ts` definiálja.
 - A layout saját `TutorialController` példányt ad át Svelte contextben. A vezérlő kezeli a lépéseket, az oldalanként regisztrált adaptereket és a mentési sort.
-- A `Tutorial.svelte` a bodyba helyezett kiemelést és magyarázatot rajzolja. Kattintást csak az adott lépés megengedett célpontján enged. A kvízindítás, csatlakozás és csomagmentés helyét megmutatja, de ezeket a műveleteket nem hajtja végre.
+- A `Tutorial.svelte` a bodyba helyezett kiemelést és magyarázatot rajzolja. Kattintást csak az adott lépés megengedett célpontján enged. A kvízindítás, csatlakozás és csomagmentés helyét megmutatja, de ezeket a műveleteket nem hajtja végre. A nézetváltó lépés `event` típusú: ott a jobb felső nézetváltó gomb megnyomása visz tovább „Tovább” gomb helyett.
 - A `GET /api/tutorial` és `PATCH /api/tutorial` kizárólag a bejelentkezett felhasználó saját állapotát kezeli. A `tutorial_progress` tábla fiókonként és fejezetenként tárolja a haladást.
 - A revízió megakadályozza másik eszköz újabb mentésének felülírását. Azonos művelet ismételt elküldése nem hoz létre újabb módosítást.
 - A helyi állapot és a függő mentések a `leardy-tutorial:<userId>` kulcson maradnak meg. Hálózati visszakapcsolódáskor a vezérlő szinkronizál. Újratöltés után a bejárás kézzel folytatható.
