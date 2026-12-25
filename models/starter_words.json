@@ -1,0 +1,1477 @@
+[
+  {
+    "id": 1,
+    "lang": "en",
+    "word": "think",
+    "focus": "/θ/ (zöngétlen th)",
+    "typical_hu_error": "sz-szel (sink) vagy t-vel (tink) ejtve",
+    "target": {
+      "format": "pronunciada-target",
+      "version": 1,
+      "lang": "en",
+      "text": "think",
+      "warnings": [],
+      "words": [
+        {
+          "text": "think",
+          "char_span": [
+            0,
+            5
+          ],
+          "syllables": [
+            {
+              "text": "",
+              "stress": 1,
+              "tone": null,
+              "tone_lexical": null,
+              "tone_alts": [],
+              "phones": [
+                {
+                  "ipa": "θ",
+                  "nucleus": false,
+                  "alts": [],
+                  "tense": null,
+                  "length": null
+                },
+                {
+                  "ipa": "ɪ",
+                  "nucleus": true,
+                  "alts": [],
+                  "tense": null,
+                  "length": null
+                },
+                {
+                  "ipa": "ŋ",
+                  "nucleus": false,
+                  "alts": [],
+                  "tense": null,
+                  "length": null
+                },
+                {
+                  "ipa": "k",
+                  "nucleus": false,
+                  "alts": [],
+                  "tense": null,
+                  "length": null
+                }
+              ]
+            }
+          ],
+          "alternatives": [],
+          "uncertain": false,
+          "oov": false
+        }
+      ]
+    }
+  },
+  {
+    "id": 2,
+    "lang": "en",
+    "word": "this",
+    "focus": "/ð/ (zöngés th) + /ɪ/",
+    "typical_hu_error": "d-vel (dis) vagy z-vel ejtve",
+    "target": {
+      "format": "pronunciada-target",
+      "version": 1,
+      "lang": "en",
+      "text": "this",
+      "warnings": [],
+      "words": [
+        {
+          "text": "this",
+          "char_span": [
+            0,
+            4
+          ],
+          "syllables": [
+            {
+              "text": "",
+              "stress": 0,
+              "tone": null,
+              "tone_lexical": null,
+              "tone_alts": [],
+              "phones": [
+                {
+                  "ipa": "ð",
+                  "nucleus": false,
+                  "alts": [],
+                  "tense": null,
+                  "length": null
+                },
+                {
+                  "ipa": "ɪ",
+                  "nucleus": true,
+                  "alts": [],
+                  "tense": null,
+                  "length": null
+                },
+                {
+                  "ipa": "s",
+                  "nucleus": false,
+                  "alts": [],
+                  "tense": null,
+                  "length": null
+                }
+              ]
+            }
+          ],
+          "alternatives": [],
+          "uncertain": false,
+          "oov": false
+        }
+      ]
+    }
+  },
+  {
+    "id": 3,
+    "lang": "en",
+    "word": "water",
+    "focus": "/w/ + /ɹ/",
+    "typical_hu_error": "magyar v-vel (vater) vagy pergő r-rel",
+    "target": {
+      "format": "pronunciada-target",
+      "version": 1,
+      "lang": "en",
+      "text": "water",
+      "warnings": [],
+      "words": [
+        {
+          "text": "water",
+          "char_span": [
+            0,
+            5
+          ],
+          "syllables": [
+            {
+              "text": "",
+              "stress": 1,
+              "tone": null,
+              "tone_lexical": null,
+              "tone_alts": [],
+              "phones": [
+                {
+                  "ipa": "w",
+                  "nucleus": false,
+                  "alts": [],
+                  "tense": null,
+                  "length": null
+                },
+                {
+                  "ipa": "ɔ",
+                  "nucleus": true,
+                  "alts": [
+                    [
+                      "ɑ",
+                      -1.3862943611198906
+                    ]
+                  ],
+                  "tense": null,
+                  "length": null
+                }
+              ]
+            },
+            {
+              "text": "",
+              "stress": 0,
+              "tone": null,
+              "tone_lexical": null,
+              "tone_alts": [],
+              "phones": [
+                {
+                  "ipa": "t",
+                  "nucleus": false,
+                  "alts": [
+                    [
+                      "ɾ",
+                      -1.3862943611198906
+                    ],
+                    [
+                      "d",
+                      -1.3862943611198906
+                    ]
+                  ],
+                  "tense": null,
+                  "length": null
+                },
+                {
+                  "ipa": "ɜ˞",
+                  "nucleus": true,
+                  "alts": [
+                    [
+                      "ə˞",
+                      -0.6931471805599453
+                    ]
+                  ],
+                  "tense": null,
+                  "length": null
+                }
+              ]
+            }
+          ],
+          "alternatives": [],
+          "uncertain": false,
+          "oov": false
+        }
+      ]
+    }
+  },
+  {
+    "id": 4,
+    "lang": "en",
+    "word": "sheet",
+    "focus": "/i/ (hosszú, feszes í) – pár: shit",
+    "typical_hu_error": "túl rövid /ɪ/ hanggal ejtve",
+    "target": {
+      "format": "pronunciada-target",
+      "version": 1,
+      "lang": "en",
+      "text": "sheet",
+      "warnings": [],
+      "words": [
+        {
+          "text": "sheet",
+          "char_span": [
+            0,
+            5
+          ],
+          "syllables": [
+            {
+              "text": "",
+              "stress": 1,
+              "tone": null,
+              "tone_lexical": null,
+              "tone_alts": [],
+              "phones": [
+                {
+                  "ipa": "ʃ",
+                  "nucleus": false,
+                  "alts": [],
+                  "tense": null,
+                  "length": null
+                },
+                {
+                  "ipa": "i",
+                  "nucleus": true,
+                  "alts": [],
+                  "tense": null,
+                  "length": null
+                },
+                {
+                  "ipa": "t",
+                  "nucleus": false,
+                  "alts": [],
+                  "tense": null,
+                  "length": null
+                }
+              ]
+            }
+          ],
+          "alternatives": [],
+          "uncertain": false,
+          "oov": false
+        }
+      ]
+    }
+  },
+  {
+    "id": 5,
+    "lang": "en",
+    "word": "shit",
+    "focus": "/ɪ/ (rövid, laza i) – pár: sheet",
+    "typical_hu_error": "feszes hosszú magyar í-vel ejtve",
+    "target": {
+      "format": "pronunciada-target",
+      "version": 1,
+      "lang": "en",
+      "text": "shit",
+      "warnings": [],
+      "words": [
+        {
+          "text": "shit",
+          "char_span": [
+            0,
+            4
+          ],
+          "syllables": [
+            {
+              "text": "",
+              "stress": 1,
+              "tone": null,
+              "tone_lexical": null,
+              "tone_alts": [],
+              "phones": [
+                {
+                  "ipa": "ʃ",
+                  "nucleus": false,
+                  "alts": [],
+                  "tense": null,
+                  "length": null
+                },
+                {
+                  "ipa": "ɪ",
+                  "nucleus": true,
+                  "alts": [],
+                  "tense": null,
+                  "length": null
+                },
+                {
+                  "ipa": "t",
+                  "nucleus": false,
+                  "alts": [],
+                  "tense": null,
+                  "length": null
+                }
+              ]
+            }
+          ],
+          "alternatives": [],
+          "uncertain": false,
+          "oov": false
+        }
+      ]
+    }
+  },
+  {
+    "id": 6,
+    "lang": "en",
+    "word": "bad",
+    "focus": "/æ/ + szóvégi zöngés /d/",
+    "typical_hu_error": "zárt e-vel (bed) vagy szóvégi t-vel (bat)",
+    "target": {
+      "format": "pronunciada-target",
+      "version": 1,
+      "lang": "en",
+      "text": "bad",
+      "warnings": [],
+      "words": [
+        {
+          "text": "bad",
+          "char_span": [
+            0,
+            3
+          ],
+          "syllables": [
+            {
+              "text": "",
+              "stress": 1,
+              "tone": null,
+              "tone_lexical": null,
+              "tone_alts": [],
+              "phones": [
+                {
+                  "ipa": "b",
+                  "nucleus": false,
+                  "alts": [],
+                  "tense": null,
+                  "length": null
+                },
+                {
+                  "ipa": "æ",
+                  "nucleus": true,
+                  "alts": [],
+                  "tense": null,
+                  "length": null
+                },
+                {
+                  "ipa": "d",
+                  "nucleus": false,
+                  "alts": [],
+                  "tense": null,
+                  "length": null
+                }
+              ]
+            }
+          ],
+          "alternatives": [],
+          "uncertain": false,
+          "oov": false
+        }
+      ]
+    }
+  },
+  {
+    "id": 7,
+    "lang": "en",
+    "word": "record",
+    "focus": "IGE: re-CORD (2. szótag főhangsúlyos! /ɹəˈkɔɹd/) + /ɹ/",
+    "typical_hu_error": "főnévi hangsúllyal (RE-cord) ejtve, vagy pergő r-rel",
+    "target": {
+      "format": "pronunciada-target",
+      "version": 1,
+      "lang": "en",
+      "text": "record",
+      "warnings": [],
+      "words": [
+        {
+          "text": "record",
+          "char_span": [
+            0,
+            6
+          ],
+          "syllables": [
+            {
+              "text": "",
+              "stress": 0,
+              "tone": null,
+              "tone_lexical": null,
+              "tone_alts": [],
+              "phones": [
+                {
+                  "ipa": "ɹ",
+                  "nucleus": false,
+                  "alts": [],
+                  "tense": null,
+                  "length": null
+                },
+                {
+                  "ipa": "ə",
+                  "nucleus": true,
+                  "alts": [],
+                  "tense": null,
+                  "length": null
+                }
+              ]
+            },
+            {
+              "text": "",
+              "stress": 1,
+              "tone": null,
+              "tone_lexical": null,
+              "tone_alts": [],
+              "phones": [
+                {
+                  "ipa": "k",
+                  "nucleus": false,
+                  "alts": [],
+                  "tense": null,
+                  "length": null
+                },
+                {
+                  "ipa": "ɔ",
+                  "nucleus": true,
+                  "alts": [
+                    [
+                      "ɑ",
+                      -1.3862943611198906
+                    ]
+                  ],
+                  "tense": null,
+                  "length": null
+                },
+                {
+                  "ipa": "ɹ",
+                  "nucleus": false,
+                  "alts": [],
+                  "tense": null,
+                  "length": null
+                },
+                {
+                  "ipa": "d",
+                  "nucleus": false,
+                  "alts": [],
+                  "tense": null,
+                  "length": null
+                }
+              ]
+            }
+          ],
+          "alternatives": [],
+          "uncertain": false,
+          "oov": false
+        }
+      ]
+    }
+  },
+  {
+    "id": 8,
+    "lang": "de",
+    "word": "ich",
+    "focus": "/ç/ (Ich-Laut)",
+    "typical_hu_error": "k-val (ik), s-sel (isch) vagy hátul /x/-szel",
+    "target": {
+      "format": "pronunciada-target",
+      "version": 1,
+      "lang": "de",
+      "text": "ich",
+      "warnings": [],
+      "words": [
+        {
+          "text": "ich",
+          "char_span": [
+            0,
+            3
+          ],
+          "syllables": [
+            {
+              "text": "",
+              "stress": 0,
+              "tone": null,
+              "tone_lexical": null,
+              "tone_alts": [],
+              "phones": [
+                {
+                  "ipa": "ɪ",
+                  "nucleus": true,
+                  "alts": [
+                    [
+                      "ʔɪ",
+                      -1.3862943611198906
+                    ]
+                  ],
+                  "tense": null,
+                  "length": null
+                },
+                {
+                  "ipa": "ç",
+                  "nucleus": false,
+                  "alts": [
+                    [
+                      "x",
+                      -0.6931471805599453
+                    ]
+                  ],
+                  "tense": null,
+                  "length": null
+                }
+              ]
+            }
+          ],
+          "alternatives": [],
+          "uncertain": false,
+          "oov": false
+        }
+      ]
+    }
+  },
+  {
+    "id": 9,
+    "lang": "de",
+    "word": "Buch",
+    "focus": "/x/ (Ach-Laut)",
+    "typical_hu_error": "túl gyenge h-val vagy kemény k-val",
+    "target": {
+      "format": "pronunciada-target",
+      "version": 1,
+      "lang": "de",
+      "text": "Buch",
+      "warnings": [],
+      "words": [
+        {
+          "text": "Buch",
+          "char_span": [
+            0,
+            4
+          ],
+          "syllables": [
+            {
+              "text": "",
+              "stress": 1,
+              "tone": null,
+              "tone_lexical": null,
+              "tone_alts": [],
+              "phones": [
+                {
+                  "ipa": "b",
+                  "nucleus": false,
+                  "alts": [],
+                  "tense": null,
+                  "length": null
+                },
+                {
+                  "ipa": "uː",
+                  "nucleus": true,
+                  "alts": [],
+                  "tense": null,
+                  "length": null
+                },
+                {
+                  "ipa": "x",
+                  "nucleus": false,
+                  "alts": [],
+                  "tense": null,
+                  "length": null
+                }
+              ]
+            }
+          ],
+          "alternatives": [],
+          "uncertain": false,
+          "oov": false
+        }
+      ]
+    }
+  },
+  {
+    "id": 10,
+    "lang": "de",
+    "word": "schön",
+    "focus": "/øː/ (hosszú, feszes ő) + /ʃ/",
+    "typical_hu_error": "o-ba hajló vagy túl rövid ö",
+    "target": {
+      "format": "pronunciada-target",
+      "version": 1,
+      "lang": "de",
+      "text": "schön",
+      "warnings": [],
+      "words": [
+        {
+          "text": "schön",
+          "char_span": [
+            0,
+            5
+          ],
+          "syllables": [
+            {
+              "text": "",
+              "stress": 1,
+              "tone": null,
+              "tone_lexical": null,
+              "tone_alts": [],
+              "phones": [
+                {
+                  "ipa": "ʃ",
+                  "nucleus": false,
+                  "alts": [],
+                  "tense": null,
+                  "length": null
+                },
+                {
+                  "ipa": "øː",
+                  "nucleus": true,
+                  "alts": [],
+                  "tense": null,
+                  "length": null
+                },
+                {
+                  "ipa": "n",
+                  "nucleus": false,
+                  "alts": [],
+                  "tense": null,
+                  "length": null
+                }
+              ]
+            }
+          ],
+          "alternatives": [],
+          "uncertain": false,
+          "oov": false
+        }
+      ]
+    }
+  },
+  {
+    "id": 11,
+    "lang": "de",
+    "word": "über",
+    "focus": "/yː/ (hosszú ű) + lágy szóvégi -er (/ɐ/)",
+    "typical_hu_error": "u-s hangszín vagy erős pergő r a végén",
+    "target": {
+      "format": "pronunciada-target",
+      "version": 1,
+      "lang": "de",
+      "text": "über",
+      "warnings": [],
+      "words": [
+        {
+          "text": "über",
+          "char_span": [
+            0,
+            4
+          ],
+          "syllables": [
+            {
+              "text": "",
+              "stress": 1,
+              "tone": null,
+              "tone_lexical": null,
+              "tone_alts": [],
+              "phones": [
+                {
+                  "ipa": "yː",
+                  "nucleus": true,
+                  "alts": [
+                    [
+                      "ʔyː",
+                      -1.3862943611198906
+                    ]
+                  ],
+                  "tense": null,
+                  "length": null
+                }
+              ]
+            },
+            {
+              "text": "",
+              "stress": 0,
+              "tone": null,
+              "tone_lexical": null,
+              "tone_alts": [],
+              "phones": [
+                {
+                  "ipa": "b",
+                  "nucleus": false,
+                  "alts": [],
+                  "tense": null,
+                  "length": null
+                },
+                {
+                  "ipa": "ə",
+                  "nucleus": true,
+                  "alts": [
+                    [
+                      "ɐ",
+                      -0.6931471805599453
+                    ]
+                  ],
+                  "tense": null,
+                  "length": null
+                },
+                {
+                  "ipa": "ʀ",
+                  "nucleus": false,
+                  "alts": [
+                    [
+                      "ʁ",
+                      -0.6931471805599453
+                    ],
+                    [
+                      "ɾ",
+                      -0.6931471805599453
+                    ],
+                    [
+                      "r",
+                      -0.6931471805599453
+                    ],
+                    [
+                      "ɐ",
+                      -0.6931471805599453
+                    ],
+                    [
+                      "",
+                      -0.6931471805599453
+                    ]
+                  ],
+                  "tense": null,
+                  "length": null
+                }
+              ]
+            }
+          ],
+          "alternatives": [],
+          "uncertain": false,
+          "oov": false
+        }
+      ]
+    }
+  },
+  {
+    "id": 12,
+    "lang": "de",
+    "word": "Pferd",
+    "focus": "/pf/ affrikáta + szóvégi zöngétlenítés (/t/)",
+    "typical_hu_error": "p elhagyása (csak ferd) vagy zöngés d a végén",
+    "target": {
+      "format": "pronunciada-target",
+      "version": 1,
+      "lang": "de",
+      "text": "Pferd",
+      "warnings": [],
+      "words": [
+        {
+          "text": "Pferd",
+          "char_span": [
+            0,
+            5
+          ],
+          "syllables": [
+            {
+              "text": "",
+              "stress": 1,
+              "tone": null,
+              "tone_lexical": null,
+              "tone_alts": [],
+              "phones": [
+                {
+                  "ipa": "pf",
+                  "nucleus": false,
+                  "alts": [],
+                  "tense": null,
+                  "length": null
+                },
+                {
+                  "ipa": "eːɐ",
+                  "nucleus": true,
+                  "alts": [
+                    [
+                      "eːʀ",
+                      -0.6931471805599453
+                    ],
+                    [
+                      "eː",
+                      -1.3862943611198906
+                    ]
+                  ],
+                  "tense": null,
+                  "length": null
+                },
+                {
+                  "ipa": "t",
+                  "nucleus": false,
+                  "alts": [],
+                  "tense": null,
+                  "length": null
+                }
+              ]
+            }
+          ],
+          "alternatives": [],
+          "uncertain": false,
+          "oov": false
+        }
+      ]
+    }
+  },
+  {
+    "id": 13,
+    "lang": "it",
+    "word": "pala",
+    "focus": "szimpla /l/ – pár: palla",
+    "typical_hu_error": "túl hosszan tartott l",
+    "target": {
+      "format": "pronunciada-target",
+      "version": 1,
+      "lang": "it",
+      "text": "pala",
+      "warnings": [],
+      "words": [
+        {
+          "text": "pala",
+          "char_span": [
+            0,
+            4
+          ],
+          "syllables": [
+            {
+              "text": "",
+              "stress": 1,
+              "tone": null,
+              "tone_lexical": null,
+              "tone_alts": [],
+              "phones": [
+                {
+                  "ipa": "p",
+                  "nucleus": false,
+                  "alts": [],
+                  "tense": null,
+                  "length": null
+                },
+                {
+                  "ipa": "a",
+                  "nucleus": true,
+                  "alts": [],
+                  "tense": null,
+                  "length": null
+                }
+              ]
+            },
+            {
+              "text": "",
+              "stress": 0,
+              "tone": null,
+              "tone_lexical": null,
+              "tone_alts": [],
+              "phones": [
+                {
+                  "ipa": "l",
+                  "nucleus": false,
+                  "alts": [],
+                  "tense": null,
+                  "length": null
+                },
+                {
+                  "ipa": "a",
+                  "nucleus": true,
+                  "alts": [],
+                  "tense": null,
+                  "length": null
+                }
+              ]
+            }
+          ],
+          "alternatives": [],
+          "uncertain": false,
+          "oov": false
+        }
+      ]
+    }
+  },
+  {
+    "id": 14,
+    "lang": "it",
+    "word": "palla",
+    "focus": "kettős /lː/ (geminate) – pár: pala",
+    "typical_hu_error": "túl rövid, szimpla l-ként ejtve",
+    "target": {
+      "format": "pronunciada-target",
+      "version": 1,
+      "lang": "it",
+      "text": "palla",
+      "warnings": [],
+      "words": [
+        {
+          "text": "palla",
+          "char_span": [
+            0,
+            5
+          ],
+          "syllables": [
+            {
+              "text": "",
+              "stress": 1,
+              "tone": null,
+              "tone_lexical": null,
+              "tone_alts": [],
+              "phones": [
+                {
+                  "ipa": "p",
+                  "nucleus": false,
+                  "alts": [],
+                  "tense": null,
+                  "length": null
+                },
+                {
+                  "ipa": "a",
+                  "nucleus": true,
+                  "alts": [],
+                  "tense": null,
+                  "length": null
+                },
+                {
+                  "ipa": "l",
+                  "nucleus": false,
+                  "alts": [
+                    [
+                      "",
+                      -2.3025850929940455
+                    ]
+                  ],
+                  "tense": null,
+                  "length": null
+                }
+              ]
+            },
+            {
+              "text": "",
+              "stress": 0,
+              "tone": null,
+              "tone_lexical": null,
+              "tone_alts": [],
+              "phones": [
+                {
+                  "ipa": "l",
+                  "nucleus": false,
+                  "alts": [],
+                  "tense": null,
+                  "length": null
+                },
+                {
+                  "ipa": "a",
+                  "nucleus": true,
+                  "alts": [],
+                  "tense": null,
+                  "length": null
+                }
+              ]
+            }
+          ],
+          "alternatives": [],
+          "uncertain": false,
+          "oov": false
+        }
+      ]
+    }
+  },
+  {
+    "id": 15,
+    "lang": "it",
+    "word": "nonno",
+    "focus": "kettős /nː/ (geminate) – pár: nono",
+    "typical_hu_error": "túl rövid, szimpla n-ként ejtve",
+    "target": {
+      "format": "pronunciada-target",
+      "version": 1,
+      "lang": "it",
+      "text": "nonno",
+      "warnings": [],
+      "words": [
+        {
+          "text": "nonno",
+          "char_span": [
+            0,
+            5
+          ],
+          "syllables": [
+            {
+              "text": "",
+              "stress": 1,
+              "tone": null,
+              "tone_lexical": null,
+              "tone_alts": [],
+              "phones": [
+                {
+                  "ipa": "n",
+                  "nucleus": false,
+                  "alts": [],
+                  "tense": null,
+                  "length": null
+                },
+                {
+                  "ipa": "o",
+                  "nucleus": true,
+                  "alts": [
+                    [
+                      "ɔ",
+                      -0.6931471805599453
+                    ]
+                  ],
+                  "tense": null,
+                  "length": null
+                },
+                {
+                  "ipa": "n",
+                  "nucleus": false,
+                  "alts": [
+                    [
+                      "",
+                      -2.3025850929940455
+                    ]
+                  ],
+                  "tense": null,
+                  "length": null
+                }
+              ]
+            },
+            {
+              "text": "",
+              "stress": 0,
+              "tone": null,
+              "tone_lexical": null,
+              "tone_alts": [],
+              "phones": [
+                {
+                  "ipa": "n",
+                  "nucleus": false,
+                  "alts": [],
+                  "tense": null,
+                  "length": null
+                },
+                {
+                  "ipa": "o",
+                  "nucleus": true,
+                  "alts": [],
+                  "tense": null,
+                  "length": null
+                }
+              ]
+            }
+          ],
+          "alternatives": [],
+          "uncertain": false,
+          "oov": false
+        }
+      ]
+    }
+  },
+  {
+    "id": 16,
+    "lang": "it",
+    "word": "figlio",
+    "focus": "/ʎ/ (olasz gl – egyetlen lágy lj)",
+    "typical_hu_error": "egyszerű l-lel, j-vel vagy külön l+i-vel (filjo)",
+    "target": {
+      "format": "pronunciada-target",
+      "version": 1,
+      "lang": "it",
+      "text": "figlio",
+      "warnings": [],
+      "words": [
+        {
+          "text": "figlio",
+          "char_span": [
+            0,
+            6
+          ],
+          "syllables": [
+            {
+              "text": "",
+              "stress": 1,
+              "tone": null,
+              "tone_lexical": null,
+              "tone_alts": [],
+              "phones": [
+                {
+                  "ipa": "f",
+                  "nucleus": false,
+                  "alts": [],
+                  "tense": null,
+                  "length": null
+                },
+                {
+                  "ipa": "i",
+                  "nucleus": true,
+                  "alts": [],
+                  "tense": null,
+                  "length": null
+                }
+              ]
+            },
+            {
+              "text": "",
+              "stress": 0,
+              "tone": null,
+              "tone_lexical": null,
+              "tone_alts": [],
+              "phones": [
+                {
+                  "ipa": "ʎ",
+                  "nucleus": false,
+                  "alts": [],
+                  "tense": null,
+                  "length": null
+                },
+                {
+                  "ipa": "o",
+                  "nucleus": true,
+                  "alts": [],
+                  "tense": null,
+                  "length": null
+                }
+              ]
+            }
+          ],
+          "alternatives": [],
+          "uncertain": false,
+          "oov": false
+        }
+      ]
+    }
+  },
+  {
+    "id": 17,
+    "lang": "es",
+    "word": "pero",
+    "focus": "szimpla, egyszer perdülő /ɾ/ – pár: perro",
+    "typical_hu_error": "túl hosszan pergetett r-rel",
+    "target": {
+      "format": "pronunciada-target",
+      "version": 1,
+      "lang": "es",
+      "text": "pero",
+      "warnings": [],
+      "words": [
+        {
+          "text": "pero",
+          "char_span": [
+            0,
+            4
+          ],
+          "syllables": [
+            {
+              "text": "",
+              "stress": 1,
+              "tone": null,
+              "tone_lexical": null,
+              "tone_alts": [],
+              "phones": [
+                {
+                  "ipa": "p",
+                  "nucleus": false,
+                  "alts": [],
+                  "tense": null,
+                  "length": null
+                },
+                {
+                  "ipa": "e",
+                  "nucleus": true,
+                  "alts": [
+                    [
+                      "ɛ",
+                      -0.6931471805599453
+                    ]
+                  ],
+                  "tense": null,
+                  "length": null
+                }
+              ]
+            },
+            {
+              "text": "",
+              "stress": 0,
+              "tone": null,
+              "tone_lexical": null,
+              "tone_alts": [],
+              "phones": [
+                {
+                  "ipa": "r",
+                  "nucleus": false,
+                  "alts": [],
+                  "tense": null,
+                  "length": null
+                },
+                {
+                  "ipa": "o",
+                  "nucleus": true,
+                  "alts": [],
+                  "tense": null,
+                  "length": null
+                }
+              ]
+            }
+          ],
+          "alternatives": [],
+          "uncertain": false,
+          "oov": false
+        }
+      ]
+    }
+  },
+  {
+    "id": 18,
+    "lang": "es",
+    "word": "perro",
+    "focus": "többszörös pergő /r/ – pár: pero",
+    "typical_hu_error": "csak egyszer perdülő gyenge r-rel",
+    "target": {
+      "format": "pronunciada-target",
+      "version": 1,
+      "lang": "es",
+      "text": "perro",
+      "warnings": [],
+      "words": [
+        {
+          "text": "perro",
+          "char_span": [
+            0,
+            5
+          ],
+          "syllables": [
+            {
+              "text": "",
+              "stress": 1,
+              "tone": null,
+              "tone_lexical": null,
+              "tone_alts": [],
+              "phones": [
+                {
+                  "ipa": "p",
+                  "nucleus": false,
+                  "alts": [],
+                  "tense": null,
+                  "length": null
+                },
+                {
+                  "ipa": "e",
+                  "nucleus": true,
+                  "alts": [
+                    [
+                      "ɛ",
+                      -0.6931471805599453
+                    ]
+                  ],
+                  "tense": null,
+                  "length": null
+                }
+              ]
+            },
+            {
+              "text": "",
+              "stress": 0,
+              "tone": null,
+              "tone_lexical": null,
+              "tone_alts": [],
+              "phones": [
+                {
+                  "ipa": "ɾ",
+                  "nucleus": false,
+                  "alts": [],
+                  "tense": null,
+                  "length": null
+                },
+                {
+                  "ipa": "o",
+                  "nucleus": true,
+                  "alts": [],
+                  "tense": null,
+                  "length": null
+                }
+              ]
+            }
+          ],
+          "alternatives": [],
+          "uncertain": false,
+          "oov": false
+        }
+      ]
+    }
+  },
+  {
+    "id": 19,
+    "lang": "es",
+    "word": "jamón",
+    "focus": "/x/ (erős spanyol j) + végső szótagi hangsúly",
+    "typical_hu_error": "gyenge magyar h-val vagy első szótagi hangsúllyal",
+    "target": {
+      "format": "pronunciada-target",
+      "version": 1,
+      "lang": "es",
+      "text": "jamón",
+      "warnings": [],
+      "words": [
+        {
+          "text": "jamón",
+          "char_span": [
+            0,
+            5
+          ],
+          "syllables": [
+            {
+              "text": "",
+              "stress": 0,
+              "tone": null,
+              "tone_lexical": null,
+              "tone_alts": [],
+              "phones": [
+                {
+                  "ipa": "x",
+                  "nucleus": false,
+                  "alts": [
+                    [
+                      "h",
+                      -2.3025850929940455
+                    ]
+                  ],
+                  "tense": null,
+                  "length": null
+                },
+                {
+                  "ipa": "a",
+                  "nucleus": true,
+                  "alts": [],
+                  "tense": null,
+                  "length": null
+                }
+              ]
+            },
+            {
+              "text": "",
+              "stress": 1,
+              "tone": null,
+              "tone_lexical": null,
+              "tone_alts": [],
+              "phones": [
+                {
+                  "ipa": "m",
+                  "nucleus": false,
+                  "alts": [],
+                  "tense": null,
+                  "length": null
+                },
+                {
+                  "ipa": "o",
+                  "nucleus": true,
+                  "alts": [],
+                  "tense": null,
+                  "length": null
+                },
+                {
+                  "ipa": "n",
+                  "nucleus": false,
+                  "alts": [],
+                  "tense": null,
+                  "length": null
+                }
+              ]
+            }
+          ],
+          "alternatives": [],
+          "uncertain": false,
+          "oov": false
+        }
+      ]
+    }
+  },
+  {
+    "id": 20,
+    "lang": "es",
+    "word": "niño",
+    "focus": "/ɲ/ (spanyol ñ = magyar ny)",
+    "typical_hu_error": "egyszerű n-nel (nino)",
+    "target": {
+      "format": "pronunciada-target",
+      "version": 1,
+      "lang": "es",
+      "text": "niño",
+      "warnings": [],
+      "words": [
+        {
+          "text": "niño",
+          "char_span": [
+            0,
+            4
+          ],
+          "syllables": [
+            {
+              "text": "",
+              "stress": 1,
+              "tone": null,
+              "tone_lexical": null,
+              "tone_alts": [],
+              "phones": [
+                {
+                  "ipa": "n",
+                  "nucleus": false,
+                  "alts": [],
+                  "tense": null,
+                  "length": null
+                },
+                {
+                  "ipa": "i",
+                  "nucleus": true,
+                  "alts": [],
+                  "tense": null,
+                  "length": null
+                }
+              ]
+            },
+            {
+              "text": "",
+              "stress": 0,
+              "tone": null,
+              "tone_lexical": null,
+              "tone_alts": [],
+              "phones": [
+                {
+                  "ipa": "ɲ",
+                  "nucleus": false,
+                  "alts": [],
+                  "tense": null,
+                  "length": null
+                },
+                {
+                  "ipa": "o",
+                  "nucleus": true,
+                  "alts": [],
+                  "tense": null,
+                  "length": null
+                }
+              ]
+            }
+          ],
+          "alternatives": [],
+          "uncertain": false,
+          "oov": false
+        }
+      ]
+    }
+  }
+]

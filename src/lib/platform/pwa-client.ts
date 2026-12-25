@@ -1,3 +1,27 @@
+/**
+ * Kézi frissítés a névjegykártyáról: rákeresi az új kiadást, majd újratölti az oldalt.
+ * Új worker aktiválódásakor a controllerchange figyelő hamarabb újratölt; ha nem történt
+ * változás, a biztonsági időzítő tölti újra néhány másodperc múlva.
+ */
+export async function refreshAppNow(): Promise<void> {
+	if (!navigator.serviceWorker) {
+		window.location.reload();
+		return;
+	}
+	const wasControlled = !!navigator.serviceWorker.controller;
+	try {
+		const registration = await navigator.serviceWorker.getRegistration('/');
+		await registration?.update();
+	} catch {
+		// a frissítéskeresés hibája nem akadályozza meg az újratöltést
+	}
+	if (!wasControlled) {
+		window.location.reload();
+		return;
+	}
+	setTimeout(() => window.location.reload(), 6000);
+}
+
 /** Frissítés-ellenőrzés látható alkalmazásnál; új kiadás vezérlőváltásakor egyszer újratölt, hogy ne fusson tovább a régi kód. */
 export function startPwaUpdates(): () => void {
 	if (!navigator.serviceWorker) return () => {};

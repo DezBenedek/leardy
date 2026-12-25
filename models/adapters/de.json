@@ -1,0 +1,26 @@
+{
+  "lang": "de",
+  "kind": "ctx",
+  "floor": -20.0,
+  "scale": 10.0,
+  "binFile": "adapters/de.f32",
+  "byteLength": 323088,
+  "tensors": {
+    "W": {
+      "shape": [
+        5,
+        127,
+        127
+      ],
+      "byteOffset": 0,
+      "length": 80645
+    },
+    "b": {
+      "shape": [
+        127
+      ],
+      "byteOffset": 322580,
+      "length": 127
+    }
+  }
+}

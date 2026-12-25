@@ -1,0 +1,25 @@
+{
+  "lang": "en",
+  "kind": "linear",
+  "floor": -20.0,
+  "scale": 10.0,
+  "binFile": "adapters/en.f32",
+  "byteLength": 65024,
+  "tensors": {
+    "W": {
+      "shape": [
+        127,
+        127
+      ],
+      "byteOffset": 0,
+      "length": 16129
+    },
+    "b": {
+      "shape": [
+        127
+      ],
+      "byteOffset": 64516,
+      "length": 127
+    }
+  }
+}

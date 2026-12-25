@@ -1,0 +1,57 @@
+{
+  "lang": "es",
+  "kind": "conv",
+  "floor": -20.0,
+  "scale": 10.0,
+  "binFile": "adapters/es.f32",
+  "byteLength": 719356,
+  "tensors": {
+    "W1": {
+      "shape": [
+        5,
+        127,
+        128
+      ],
+      "byteOffset": 0,
+      "length": 81280
+    },
+    "b1": {
+      "shape": [
+        128
+      ],
+      "byteOffset": 325120,
+      "length": 128
+    },
+    "W2": {
+      "shape": [
+        5,
+        128,
+        128
+      ],
+      "byteOffset": 325632,
+      "length": 81920
+    },
+    "b2": {
+      "shape": [
+        128
+      ],
+      "byteOffset": 653312,
+      "length": 128
+    },
+    "Wo": {
+      "shape": [
+        128,
+        127
+      ],
+      "byteOffset": 653824,
+      "length": 16256
+    },
+    "bo": {
+      "shape": [
+        127
+      ],
+      "byteOffset": 718848,
+      "length": 127
+    }
+  }
+}
